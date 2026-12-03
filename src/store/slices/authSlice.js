@@ -1,30 +1,39 @@
 import { createSlice } from '@reduxjs/toolkit';
 
+/**
+ * Shareholder login state.
+ * status: 'restoring' (reading the saved login on app start) -> 'ready'
+ */
 const initialState = {
-  user: {
-    id: 'user-001',
-    name: 'Sagor Sohel',
-    email: 'sohel19sagor@gmail.com',
-    phone: '+880 1700-000000',
-    bloodGroup: 'B+',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-  },
-  isAuthenticated: true,
+  token: null,
+  user: null,
+  status: 'restoring',
 };
 
-export const authSlice = createSlice({
+const authSlice = createSlice({
   name: 'auth',
   initialState,
   reducers: {
-    updateProfile: (state, action) => {
-      state.user = { ...state.user, ...action.payload };
+    sessionRestored(state, action) {
+      state.token = action.payload?.token || null;
+      state.user = action.payload?.user || null;
+      state.status = 'ready';
     },
-    logout: (state) => {
-      state.isAuthenticated = false;
+    loggedIn(state, action) {
+      state.token = action.payload.token;
+      state.user = action.payload.user;
+      state.status = 'ready';
+    },
+    loggedOut(state) {
+      state.token = null;
       state.user = null;
+      state.status = 'ready';
     },
   },
 });
 
-export const { updateProfile, logout } = authSlice.actions;
+export const { sessionRestored, loggedIn, loggedOut } = authSlice.actions;
+
+export const selectIsLoggedIn = (state) => Boolean(state.auth.token && state.auth.user);
+
 export default authSlice.reducer;

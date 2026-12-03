@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "netro-app",
+    "name": "Netro",
     "slug": "netro-app",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -18,7 +18,26 @@
       }
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/logo.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#00592A"
+        }
+      ]
+    ],
+    "scheme": "netro",
+    "experiments": {
+      "typedRoutes": true
     }
   }
 }
