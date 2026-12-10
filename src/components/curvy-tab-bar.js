@@ -24,6 +24,9 @@ export function CurvyTabBar({ state, descriptors, emitter, navigateToTab, insets
     Animated.spring(slide, { toValue: activeIndex, friction: 8, tension: 70, useNativeDriver: Platform.OS !== 'web' }).start();
   }, [activeIndex, slide]);
 
+  // full-screen POS hides the bar
+  if (descriptors[state.routes[state.index]?.key]?.options?.hideTabBar) return null;
+
   return (
     <View style={[styles.wrap, { paddingBottom: Math.max(insets?.bottom || 0, 12) }]} pointerEvents="box-none">
       <View style={[styles.bar, SHADOW.float]} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>

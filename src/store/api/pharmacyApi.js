@@ -67,8 +67,40 @@ export const pharmacyApi = baseApi.injectEndpoints({
       invalidatesTags: ['PhStock'],
     }),
 
+    // ---- Product Settings lists (what the Add Medicine dropdowns show)
+    getPackingSystems: builder.query({
+      query: () => ({ url: '/pharmacy-packaging-presets', params: { limit: 50 } }),
+      transformResponse: (res) => res.data || [],
+      providesTags: ['PhSettings'],
+    }),
+    getCatalogList: builder.query({
+      // kind: categories | generics | racks | dosage-rules
+      query: ({ kind, limit = 300 }) => ({ url: `/pharmacy-${kind}`, params: { isActive: true, limit } }),
+      transformResponse: (res) => res.data || [],
+      providesTags: (r, e, { kind }) => [{ type: 'PhSettings', id: kind }],
+    }),
+    addCatalogItem: builder.mutation({
+      query: ({ kind, body }) => ({ url: `/pharmacy-${kind}`, method: 'POST', body }),
+      invalidatesTags: (r, e, { kind }) => [{ type: 'PhSettings', id: kind }],
+    }),
+    // next free 13-digit SKU / barcode
+    getNextSku: builder.query({
+      query: () => '/medicines/sku/next',
+      transformResponse: (res) => res.data?.sku || '',
+      keepUnusedDataFor: 0,
+    }),
+    // product photo / documents -> Cloudinary link
+    uploadPharmacyFile: builder.mutation({
+      query: ({ file, kind }) => {
+        const body = new FormData();
+        body.append('kind', kind);
+        body.append('file', file);
+        return { url: '/pharmacy-uploads', method: 'POST', body, timeout: 90000 };
+      },
+    }),
+
     getPharmacySuppliers: builder.query({
-      query: () => ({ url: '/pharmacy-suppliers', params: { limit: 100 } }),
+      query: () => ({ url: '/pharmacy-suppliers', params: { limit: 100, isActive: true } }),
       transformResponse: (res) => res.data || [],
     }),
 
@@ -83,6 +115,36 @@ export const pharmacyApi = baseApi.injectEndpoints({
     addPharmacyPatient: builder.mutation({
       query: (body) => ({ url: '/pharmacy-customers', method: 'POST', body }),
       invalidatesTags: ['PhCustomers'],
+    }),
+
+    // staff who can be chosen as the seller at the POS
+    getPharmacySellers: builder.query({
+      query: () => '/pharmacy-sellers',
+      transformResponse: (res) => res.data || [],
+    }),
+
+    // GET /pharmacy-invoices?search&status&page
+    getPharmacySales: builder.query({
+      query: ({ page = 1, ...filters } = {}) => ({ url: '/pharmacy-invoices', params: { page, limit: 20, ...clean(filters) } }),
+      serializeQueryArgs: ({ endpointName, queryArgs }) => {
+        const { page, ...rest } = queryArgs || {};
+        return `${endpointName}(${JSON.stringify(clean(rest))})`;
+      },
+      merge: (cache, incoming, { arg }) => {
+        if (!arg?.page || arg.page === 1) return incoming;
+        const seen = new Set(cache.data.map((x) => x.id));
+        cache.data.push(...incoming.data.filter((x) => !seen.has(x.id)));
+        cache.pagination = incoming.pagination;
+        return undefined;
+      },
+      forceRefetch: ({ currentArg, previousArg }) => JSON.stringify(currentArg) !== JSON.stringify(previousArg),
+      providesTags: ['PhSales'],
+    }),
+
+    getPharmacySale: builder.query({
+      query: (id) => `/pharmacy-invoices/${id}`,
+      transformResponse: (res) => res.data,
+      providesTags: ['PhSales'],
     }),
 
     createPharmacySale: builder.mutation({
@@ -101,7 +163,15 @@ export const {
   useSearchPharmacyMedicinesQuery,
   useAddPharmacyMedicineMutation,
   useGetPharmacySuppliersQuery,
+  useGetPackingSystemsQuery,
+  useGetCatalogListQuery,
+  useAddCatalogItemMutation,
+  useGetNextSkuQuery,
+  useUploadPharmacyFileMutation,
   useFindPharmacyPatientsQuery,
   useAddPharmacyPatientMutation,
   useCreatePharmacySaleMutation,
+  useGetPharmacySellersQuery,
+  useGetPharmacySalesQuery,
+  useGetPharmacySaleQuery,
 } = pharmacyApi;

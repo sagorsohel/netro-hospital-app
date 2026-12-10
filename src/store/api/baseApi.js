@@ -36,6 +36,6 @@ const baseQuery = async (args, api, extra) => {
 export const baseApi = createApi({
   reducerPath: 'api',
   baseQuery,
-  tagTypes: ['Me', 'Shareholder', 'Hospital', 'PhMe', 'PhStock', 'PhSales', 'PhCustomers'],
+  tagTypes: ['Me', 'Shareholder', 'Hospital', 'PhMe', 'PhStock', 'PhSales', 'PhCustomers', 'PhSettings'],
   endpoints: () => ({}),
 });

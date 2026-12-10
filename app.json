@@ -34,6 +34,14 @@
           "resizeMode": "contain",
           "backgroundColor": "#00592A"
         }
+      ],
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Netro needs your photos to add a picture of the medicine.",
+          "cameraPermission": "Netro needs the camera to take a picture of the medicine."
+        }
       ]
     ],
     "scheme": "netro",

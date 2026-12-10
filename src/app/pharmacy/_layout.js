@@ -22,6 +22,8 @@ export default function PharmacyLayout() {
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: COLORS.paper } }}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="add-medicine" options={{ animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="sales" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="sale/[id]" options={{ animation: 'slide_from_right' }} />
     </Stack>
   );
 }

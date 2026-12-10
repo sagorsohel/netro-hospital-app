@@ -25,6 +25,7 @@ export default function PharmacyHome() {
   const actions = [
     perms.includes('pos') && { key: 'pos', icon: 'cart', label: 'New sale', sub: 'POS billing', tone: COLORS.primary, go: () => router.navigate('/pharmacy/pos') },
     perms.includes('stock_in') && { key: 'add', icon: 'add-circle', label: 'Add medicine', sub: 'New stock', tone: COLORS.secondary, go: () => router.push('/pharmacy/add-medicine') },
+    (perms.includes('invoices') || perms.includes('pos')) && { key: 'sales', icon: 'receipt', label: 'Invoices', sub: 'Sales & reprint', tone: COLORS.accent, go: () => router.push('/pharmacy/sales') },
     (perms.includes('inventory') || perms.includes('stock_in')) && { key: 'stock', icon: 'cube', label: 'Medicine stock', sub: 'Search & expiry', tone: COLORS.amber, go: () => router.navigate('/pharmacy/stock') },
   ].filter(Boolean);
 
@@ -203,8 +204,8 @@ const styles = StyleSheet.create({
   todaySide: { gap: 4 },
   todaySmall: { color: COLORS.cream, fontSize: 12.5, fontWeight: '700' },
   body: { paddingHorizontal: 18, marginTop: -6 },
-  actions: { flexDirection: 'row', gap: 10, marginBottom: 6 },
-  action: { flex: 1, backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: 12, gap: 3 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 6 },
+  action: { flexBasis: '47%', flexGrow: 1, backgroundColor: COLORS.white, borderRadius: RADIUS.lg, padding: 12, gap: 3 },
   actionIcon: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   actionLabel: { fontSize: 13.5, fontWeight: '800', color: COLORS.dark },
   actionSub: { fontSize: 11, color: COLORS.slate500 },
