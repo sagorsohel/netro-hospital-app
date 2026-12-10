@@ -67,6 +67,7 @@ export const shareholderApi = baseApi.injectEndpoints({
       query: (body) => ({ url: '/auth/change-password', method: 'POST', body }),
     }),
   }),
+  overrideExisting: true,
 });
 
 export const {

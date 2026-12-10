@@ -152,6 +152,7 @@ export const pharmacyApi = baseApi.injectEndpoints({
       invalidatesTags: ['PhSales', 'PhStock', 'PhCustomers'],
     }),
   }),
+  overrideExisting: true,
 });
 
 export const {
