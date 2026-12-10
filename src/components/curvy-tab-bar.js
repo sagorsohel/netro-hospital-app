@@ -12,14 +12,17 @@ const ICONS = {
 /** Floating, rounded bottom bar with a sliding green pill under the active tab */
 export function CurvyTabBar({ state, descriptors, emitter, navigateToTab, insets }) {
   const [width, setWidth] = useState(0);
-  const slide = useRef(new Animated.Value(state.index)).current;
-  const count = state.routes.length;
+  // tabs this person may not open are left out (options.hidden)
+  const visible = state.routes.filter((r) => !descriptors[r.key]?.options?.hidden);
+  const activeIndex = Math.max(0, visible.findIndex((r) => r.key === state.routes[state.index]?.key));
+  const slide = useRef(new Animated.Value(activeIndex)).current;
+  const count = visible.length || 1;
   const pad = 6;
   const slot = width ? (width - pad * 2) / count : 0;
 
   useEffect(() => {
-    Animated.spring(slide, { toValue: state.index, friction: 8, tension: 70, useNativeDriver: Platform.OS !== 'web' }).start();
-  }, [state.index, slide]);
+    Animated.spring(slide, { toValue: activeIndex, friction: 8, tension: 70, useNativeDriver: Platform.OS !== 'web' }).start();
+  }, [activeIndex, slide]);
 
   return (
     <View style={[styles.wrap, { paddingBottom: Math.max(insets?.bottom || 0, 12) }]} pointerEvents="box-none">
@@ -36,9 +39,9 @@ export function CurvyTabBar({ state, descriptors, emitter, navigateToTab, insets
             ]}
           />
         )}
-        {state.routes.map((route, index) => {
-          const focused = index === state.index;
-          const meta = ICONS[route.name] || { on: 'ellipse', off: 'ellipse-outline', label: descriptors[route.key]?.options?.title || route.name };
+        {visible.map((route) => {
+          const focused = route.key === state.routes[state.index]?.key;
+          const meta = descriptors[route.key]?.options?.tabMeta || ICONS[route.name] || { on: 'ellipse', off: 'ellipse-outline', label: descriptors[route.key]?.options?.title || route.name };
           const onPress = () => {
             const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
             if (!focused && !event.defaultPrevented) navigateToTab(route.key);

@@ -1,0 +1,27 @@
+import React, { useEffect } from 'react';
+import { Stack } from 'expo-router/stack';
+import { useDispatch } from 'react-redux';
+import { useGetPharmacyMeQuery } from '../../store/api/pharmacyApi';
+import { pharmacyProfileUpdated } from '../../store/slices/authSlice';
+import { saveSessionPatch } from '../../store/session';
+import { COLORS } from '../../constants/theme';
+
+/** Pharmacy panel: bottom tabs + the Add medicine screen on top */
+export default function PharmacyLayout() {
+  const dispatch = useDispatch();
+  // the owner can change this person's pages at any time: refresh them when the panel opens
+  const { data } = useGetPharmacyMeQuery(undefined, { refetchOnMountOrArgChange: 60, refetchOnFocus: true });
+  useEffect(() => {
+    if (!data?.user) return;
+    const patch = { user: { role: data.user.role, name: data.user.name, permissions: data.user.permissions ?? null }, pharmacy: data.pharmacy || undefined };
+    dispatch(pharmacyProfileUpdated(patch));
+    dispatch(saveSessionPatch(patch));
+  }, [data, dispatch]);
+
+  return (
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: COLORS.paper } }}>
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="add-medicine" options={{ animation: 'slide_from_bottom' }} />
+    </Stack>
+  );
+}

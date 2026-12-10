@@ -1,13 +1,25 @@
 import { createSlice } from '@reduxjs/toolkit';
 
 /**
- * Shareholder login state.
+ * Login state for both kinds of users of the app:
+ *  - kind 'shareholder': hospital shareholder (email login)
+ *  - kind 'pharmacy':    pharmacy owner / manager / staff (phone login), with their pharmacy
  * status: 'restoring' (reading the saved login on app start) -> 'ready'
  */
 const initialState = {
+  kind: null,
   token: null,
   user: null,
+  pharmacy: null,
   status: 'restoring',
+};
+
+const apply = (state, s) => {
+  state.kind = s?.kind || (s?.user?.role === 'shareholder' ? 'shareholder' : null);
+  state.token = s?.token || null;
+  state.user = s?.user || null;
+  state.pharmacy = s?.pharmacy || null;
+  state.status = 'ready';
 };
 
 const authSlice = createSlice({
@@ -15,25 +27,26 @@ const authSlice = createSlice({
   initialState,
   reducers: {
     sessionRestored(state, action) {
-      state.token = action.payload?.token || null;
-      state.user = action.payload?.user || null;
-      state.status = 'ready';
+      apply(state, action.payload);
     },
     loggedIn(state, action) {
-      state.token = action.payload.token;
-      state.user = action.payload.user;
-      state.status = 'ready';
+      apply(state, action.payload);
+    },
+    /** pharmacy owner may change a staff member's pages at any time */
+    pharmacyProfileUpdated(state, action) {
+      if (action.payload?.user) state.user = { ...state.user, ...action.payload.user };
+      if (action.payload?.pharmacy) state.pharmacy = { ...state.pharmacy, ...action.payload.pharmacy };
     },
     loggedOut(state) {
-      state.token = null;
-      state.user = null;
-      state.status = 'ready';
+      apply(state, null);
     },
   },
 });
 
-export const { sessionRestored, loggedIn, loggedOut } = authSlice.actions;
+export const { sessionRestored, loggedIn, loggedOut, pharmacyProfileUpdated } = authSlice.actions;
 
 export const selectIsLoggedIn = (state) => Boolean(state.auth.token && state.auth.user);
+export const selectIsShareholder = (state) => selectIsLoggedIn(state) && state.auth.kind === 'shareholder';
+export const selectIsPharmacy = (state) => selectIsLoggedIn(state) && state.auth.kind === 'pharmacy';
 
 export default authSlice.reducer;

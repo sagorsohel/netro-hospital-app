@@ -12,16 +12,26 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { Ionicons } from '@expo/vector-icons';
 import { useDispatch } from 'react-redux';
+import { useRouter } from 'expo-router';
 import { CurvedHeader } from '../components/curves';
 import { useLoginMutation } from '../store/api/shareholderApi';
+import { usePharmacyLoginMutation } from '../store/api/pharmacyApi';
 import { saveLogin } from '../store/session';
 import { COLORS, RADIUS, SHADOW } from '../constants/theme';
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
   const dispatch = useDispatch();
-  const [login, { isLoading }] = useLoginMutation();
+  const router = useRouter();
+  const [login, { isLoading: shLoading }] = useLoginMutation();
+  const [pharmacyLogin, { isLoading: phLoading }] = usePharmacyLoginMutation();
+  const isLoading = shLoading || phLoading;
   const [email, setEmail] = useState('');
+  const [pharmacyId, setPharmacyId] = useState('');
+  const [needPharmacyId, setNeedPharmacyId] = useState(false);
+  // email = shareholder login, phone number = pharmacy login
+  const isEmail = email.includes('@');
+  const looksLikePhone = !isEmail && /^[+\d][\d\s-]{5,}$/.test(email.trim());
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [focused, setFocused] = useState(null);
@@ -31,17 +41,38 @@ export default function LoginScreen() {
   const submit = async () => {
     setError('');
     if (!email.trim() || !password) {
-      setError('Enter your email and password.');
+      setError('Enter your email or phone number, and your password.');
+      return;
+    }
+    if (!isEmail) {
+      // pharmacy owner / manager / staff: the pharmacy is found from the phone number
+      try {
+        const res = await pharmacyLogin({ phone: email, password, pharmacyId: needPharmacyId ? pharmacyId : undefined }).unwrap();
+        await dispatch(saveLogin({ kind: 'pharmacy', token: res.token, user: res.user, pharmacy: res.pharmacy }));
+        router.replace('/pharmacy');
+      } catch (e) {
+        const msg = e?.message || '';
+        if (/more than one pharmacy/i.test(msg)) {
+          setNeedPharmacyId(true);
+          setError(msg);
+        } else if (/pharmacy id/i.test(msg) && !needPharmacyId) {
+          // the server could not find the pharmacy by itself: ask for the ID once
+          setNeedPharmacyId(true);
+          setError('Type your Pharmacy ID (e.g. 1001) and sign in again.');
+        } else {
+          setError(msg || 'Login failed. Please try again.');
+        }
+      }
       return;
     }
     try {
       const res = await login({ email, password }).unwrap();
       if (res?.user?.role !== 'shareholder') {
-        setError('This app is only for Netro shareholders. Please use your shareholder login.');
+        setError('This email is not a shareholder account. Pharmacy team: sign in with your phone number.');
         return;
       }
       // Stack.Protected switches to the shareholder panel as soon as this is saved
-      await dispatch(saveLogin({ token: res.token, user: res.user }));
+      await dispatch(saveLogin({ kind: 'shareholder', token: res.token, user: res.user }));
     } catch (e) {
       setError(e?.message || 'Login failed. Please try again.');
     }
@@ -65,8 +96,8 @@ export default function LoginScreen() {
               </View>
             </View>
             <Text style={styles.heroTitle}>Welcome back</Text>
-            <Text style={styles.heroSub}>Sign in to your shareholder account</Text>
-            <Text style={styles.heroBangla}>শেয়ারহোল্ডার লগইন</Text>
+            <Text style={styles.heroSub}>Shareholders and pharmacy team</Text>
+            <Text style={styles.heroBangla}>শেয়ারহোল্ডার ও ফার্মেসি লগইন</Text>
           </View>
         </CurvedHeader>
 
@@ -75,27 +106,53 @@ export default function LoginScreen() {
             {/* curvy accent on the card corner */}
             <View style={styles.cardAccent} />
 
-            <Text style={styles.label}>Email</Text>
+            <Text style={styles.label}>Email or phone number</Text>
             <View style={[styles.field, focused === 'email' && styles.fieldOn]}>
-              <Ionicons name="mail-outline" size={19} color={focused === 'email' ? COLORS.primary : COLORS.slate400} />
+              <Ionicons
+                name={looksLikePhone ? 'call-outline' : 'person-outline'}
+                size={19}
+                color={focused === 'email' ? COLORS.primary : COLORS.slate400}
+              />
               <TextInput
                 value={email}
-                onChangeText={setEmail}
-                placeholder="you@example.com"
+                onChangeText={(v) => {
+                  setEmail(v);
+                  setNeedPharmacyId(false);
+                }}
+                placeholder="you@example.com or 017…"
                 placeholderTextColor={COLORS.slate400}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="email-address"
                 textContentType="username"
-                autoComplete="email"
+                autoComplete="username"
                 returnKeyType="next"
                 onSubmitEditing={() => passwordRef.current?.focus()}
                 onFocus={() => setFocused('email')}
                 onBlur={() => setFocused(null)}
                 style={styles.input}
-                accessibilityLabel="Email"
+                accessibilityLabel="Email or phone number"
               />
             </View>
+            {needPharmacyId && !isEmail && (
+              <>
+                <Text style={[styles.label, { marginTop: 16 }]}>Pharmacy ID</Text>
+                <View style={[styles.field, focused === 'pid' && styles.fieldOn]}>
+                  <Ionicons name="storefront-outline" size={19} color={focused === 'pid' ? COLORS.primary : COLORS.slate400} />
+                  <TextInput
+                    value={pharmacyId}
+                    onChangeText={(v) => setPharmacyId(v.replace(/\D/g, ''))}
+                    placeholder="e.g. 1001"
+                    placeholderTextColor={COLORS.slate400}
+                    keyboardType="number-pad"
+                    onFocus={() => setFocused('pid')}
+                    onBlur={() => setFocused(null)}
+                    style={styles.input}
+                    accessibilityLabel="Pharmacy ID"
+                  />
+                </View>
+              </>
+            )}
 
             <Text style={[styles.label, { marginTop: 16 }]}>Password</Text>
             <View style={[styles.field, focused === 'password' && styles.fieldOn]}>
