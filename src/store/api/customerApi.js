@@ -1,0 +1,97 @@
+import { baseApi } from './baseApi';
+
+const clean = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== undefined && v !== null && v !== '' && v !== 'all'));
+
+/**
+ * Customer app (members): login, profile, shop of the main branch, orders and tracking.
+ */
+export const customerApi = baseApi.injectEndpoints({
+  endpoints: (builder) => ({
+    // POST /customer-auth/login { phone, password } -> { token, user }  (409 code PASSWORD_NOT_SET)
+    customerLogin: builder.mutation({
+      query: ({ phone, password }) => ({ url: '/customer-auth/login', method: 'POST', body: { phone: phone.trim(), password } }),
+    }),
+    // first time: phone + Member ID + new password -> { token, user }
+    customerSetPassword: builder.mutation({
+      query: ({ phone, memberCode, password }) => ({
+        url: '/customer-auth/set-password',
+        method: 'POST',
+        body: { phone: phone.trim(), memberCode: memberCode.trim(), password },
+      }),
+    }),
+    getCustomerMe: builder.query({
+      query: () => '/customer-auth/me',
+      transformResponse: (res) => res.data,
+      providesTags: ['CuMe'],
+    }),
+    updateCustomerMe: builder.mutation({
+      query: (body) => ({ url: '/customer-auth/me', method: 'PUT', body }),
+      invalidatesTags: ['CuMe'],
+    }),
+    customerChangePassword: builder.mutation({
+      query: (body) => ({ url: '/customer-auth/change-password', method: 'POST', body }),
+    }),
+
+    // shop (main branch)
+    getShopInfo: builder.query({
+      query: () => '/shop/info',
+      transformResponse: (res) => res.data,
+      providesTags: ['CuShop'],
+    }),
+    getShopCategories: builder.query({
+      query: () => '/shop/categories',
+      transformResponse: (res) => res.data,
+      providesTags: ['CuShop'],
+    }),
+    getShopMedicines: builder.query({
+      query: (params) => ({ url: '/shop/medicines', params: clean({ limit: 30, ...params }) }),
+      providesTags: ['CuShop'],
+    }),
+
+    // orders
+    placeOrder: builder.mutation({
+      query: (body) => ({ url: '/shop/orders', method: 'POST', body }),
+      invalidatesTags: ['CuOrders', 'CuShop'],
+    }),
+    getMyOrders: builder.query({
+      query: (params) => ({ url: '/shop/orders', params: clean({ limit: 30, ...params }) }),
+      providesTags: ['CuOrders'],
+    }),
+    getMyOrder: builder.query({
+      query: (id) => `/shop/orders/${id}`,
+      transformResponse: (res) => res.data,
+      providesTags: (r, e, id) => [{ type: 'CuOrders', id }, 'CuOrders'],
+    }),
+    cancelMyOrder: builder.mutation({
+      query: ({ id, reason }) => ({ url: `/shop/orders/${id}/cancel`, method: 'POST', body: { reason } }),
+      invalidatesTags: ['CuOrders'],
+    }),
+    // prescription photo / PDF -> { url }
+    uploadPrescription: builder.mutation({
+      // asset from expo-image-picker / expo-document-picker
+      query: (a) => {
+        const form = new FormData();
+        form.append('file', a.file || { uri: a.uri, name: a.fileName || a.name || 'prescription.jpg', type: a.mimeType || 'image/jpeg' });
+        return { url: '/shop/prescription', method: 'POST', body: form, timeout: 60000 };
+      },
+      transformResponse: (res) => res.data,
+    }),
+  }),
+  overrideExisting: true,
+});
+
+export const {
+  useCustomerLoginMutation,
+  useCustomerSetPasswordMutation,
+  useGetCustomerMeQuery,
+  useUpdateCustomerMeMutation,
+  useCustomerChangePasswordMutation,
+  useGetShopInfoQuery,
+  useGetShopCategoriesQuery,
+  useGetShopMedicinesQuery,
+  usePlaceOrderMutation,
+  useGetMyOrdersQuery,
+  useGetMyOrderQuery,
+  useCancelMyOrderMutation,
+  useUploadPrescriptionMutation,
+} = customerApi;

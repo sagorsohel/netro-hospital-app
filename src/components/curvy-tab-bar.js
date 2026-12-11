@@ -58,7 +58,14 @@ export function CurvyTabBar({ state, descriptors, emitter, navigateToTab, insets
               accessibilityLabel={meta.label}
               style={styles.item}
             >
-              <Ionicons name={focused ? meta.on : meta.off} size={21} color={focused ? COLORS.white : COLORS.slate500} />
+              <View>
+                <Ionicons name={focused ? meta.on : meta.off} size={21} color={focused ? COLORS.white : COLORS.slate500} />
+                {meta.badge ? (
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>{meta.badge > 99 ? '99+' : meta.badge}</Text>
+                  </View>
+                ) : null}
+              </View>
               <Text style={[styles.label, focused && styles.labelOn]}>{meta.label}</Text>
             </Pressable>
           );
@@ -82,4 +89,6 @@ const styles = StyleSheet.create({
   item: { flex: 1, height: 56, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: 24 },
   label: { fontSize: 11.5, fontWeight: '800', color: COLORS.slate500 },
   labelOn: { color: COLORS.white },
+  badge: { position: 'absolute', top: -6, right: -11, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: COLORS.white },
+  badgeText: { color: COLORS.white, fontSize: 9.5, fontWeight: '900' },
 });

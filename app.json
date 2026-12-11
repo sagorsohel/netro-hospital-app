@@ -1,13 +1,17 @@
 {
   "expo": {
-    "name": "Netro",
+    "name": "Netro Pharmacy",
     "slug": "netro-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.sagorsohel.netroapp",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -16,7 +20,12 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "package": "com.sagorsohel.netroapp"
+      "package": "com.sagorsohel.netroapp",
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.POST_NOTIFICATIONS"
+      ],
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -39,8 +48,16 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Netro needs your photos to add a picture of the medicine.",
-          "cameraPermission": "Netro needs the camera to take a picture of the medicine."
+          "photosPermission": "Netro Pharmacy needs your photos to add a picture of the medicine.",
+          "cameraPermission": "Netro Pharmacy needs the camera to take a picture of the medicine."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#008A3D",
+          "defaultChannel": "orders"
         }
       ]
     ],

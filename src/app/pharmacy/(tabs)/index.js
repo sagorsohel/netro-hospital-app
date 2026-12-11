@@ -5,7 +5,7 @@ import { useRouter } from 'expo-router';
 import { useSelector } from 'react-redux';
 import { PharmacyHeader, StatTile } from '../../../components/pharmacy-ui';
 import { Card, ErrorState, LoadingState, SectionTitle, EmptyLine } from '../../../components/ui';
-import { useGetPharmacyOverviewQuery } from '../../../store/api/pharmacyApi';
+import { useGetOnlineOrderSummaryQuery, useGetPharmacyOverviewQuery } from '../../../store/api/pharmacyApi';
 import { PERMISSION_LABELS, roleLabel, userPermissions } from '../../../lib/pharmacy';
 import { shortTaka, taka, prettyDate, num } from '../../../lib/format';
 import { COLORS, RADIUS, SHADOW } from '../../../constants/theme';
@@ -22,7 +22,19 @@ export default function PharmacyHome() {
   const canDash = perms.includes('dashboard');
   const { data, isLoading, isFetching, error, refetch } = useGetPharmacyOverviewQuery(undefined, { skip: !canDash });
 
+  // online orders from the customer app reach the main branch only
+  const canOrders = perms.includes('online_orders') && Boolean(pharmacy?.isMainBranch);
+  const { data: orderSum } = useGetOnlineOrderSummaryQuery(undefined, { skip: !canOrders, pollingInterval: 30000 });
   const actions = [
+    canOrders && {
+      key: 'orders',
+      icon: 'phone-portrait',
+      label: 'Online orders',
+      sub: orderSum?.pending ? `${orderSum.pending} new · ${orderSum.active} open` : `${orderSum?.active || 0} open`,
+      tone: '#7C3AED',
+      badge: orderSum?.pending || 0,
+      go: () => router.push('/pharmacy/orders'),
+    },
     perms.includes('pos') && { key: 'pos', icon: 'cart', label: 'New sale', sub: 'POS billing', tone: COLORS.primary, go: () => router.navigate('/pharmacy/pos') },
     perms.includes('stock_in') && { key: 'add', icon: 'add-circle', label: 'Add medicine', sub: 'New stock', tone: COLORS.secondary, go: () => router.push('/pharmacy/add-medicine') },
     (perms.includes('invoices') || perms.includes('pos')) && { key: 'sales', icon: 'receipt', label: 'Invoices', sub: 'Sales & reprint', tone: COLORS.accent, go: () => router.push('/pharmacy/sales') },
@@ -81,6 +93,11 @@ export default function PharmacyHome() {
           <View style={styles.actions}>
             {actions.map((a) => (
               <Pressable key={a.key} onPress={a.go} style={({ pressed }) => [styles.action, SHADOW.card, pressed && { transform: [{ scale: 0.97 }] }]} accessibilityRole="button">
+                {a.badge ? (
+                  <View style={styles.actionBadge}>
+                    <Text style={styles.actionBadgeText}>{a.badge}</Text>
+                  </View>
+                ) : null}
                 <View style={[styles.actionIcon, { backgroundColor: `${a.tone}18` }]}>
                   <Ionicons name={a.icon} size={22} color={a.tone} />
                 </View>
@@ -209,6 +226,8 @@ const styles = StyleSheet.create({
   actionIcon: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   actionLabel: { fontSize: 13.5, fontWeight: '800', color: COLORS.dark },
   actionSub: { fontSize: 11, color: COLORS.slate500 },
+  actionBadge: { position: 'absolute', top: 10, right: 10, minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
+  actionBadgeText: { color: COLORS.white, fontSize: 11, fontWeight: '900' },
   groupTitle: { fontSize: 13, fontWeight: '800', color: COLORS.slate600, marginTop: 18, marginBottom: 10, marginLeft: 2 },
   grid: { flexDirection: 'row', gap: 10 },
   saleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },

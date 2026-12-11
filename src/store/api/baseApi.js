@@ -19,7 +19,7 @@ const baseQuery = async (args, api, extra) => {
   const result = await rawBaseQuery(args, api, extra);
   if (result.error) {
     const { status, data } = result.error;
-    const isLoginCall = typeof args === 'object' && String(args.url).includes('/auth/login');
+    const isLoginCall = typeof args === 'object' && /auth\/(login|set-password|status)/.test(String(args.url));
     if (status === 401 && !isLoginCall) {
       await storage.remove(SESSION_KEY);
       api.dispatch(loggedOut());
@@ -28,7 +28,7 @@ const baseQuery = async (args, api, extra) => {
     if (status === 'FETCH_ERROR' || status === 'TIMEOUT_ERROR') {
       message = 'Cannot reach the Netro server. Check your internet connection and try again.';
     }
-    result.error = { ...result.error, message: message || 'Something went wrong. Please try again.' };
+    result.error = { ...result.error, code: data?.code, message: message || 'Something went wrong. Please try again.' };
   }
   return result;
 };
@@ -36,6 +36,6 @@ const baseQuery = async (args, api, extra) => {
 export const baseApi = createApi({
   reducerPath: 'api',
   baseQuery,
-  tagTypes: ['Me', 'Shareholder', 'Hospital', 'PhMe', 'PhStock', 'PhSales', 'PhCustomers', 'PhSettings'],
+  tagTypes: ['Me', 'Shareholder', 'Hospital', 'PhMe', 'PhStock', 'PhSales', 'PhCustomers', 'PhSettings', 'PhOrders', 'CuMe', 'CuShop', 'CuOrders'],
   endpoints: () => ({}),
 });

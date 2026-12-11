@@ -11,6 +11,7 @@ export const ALL_PHARMACY_PERMISSIONS = [
   'expenses',
   'suppliers',
   'product_settings',
+  'online_orders',
 ];
 
 export const PERMISSION_LABELS = {
@@ -25,6 +26,7 @@ export const PERMISSION_LABELS = {
   expenses: 'Expenses',
   suppliers: 'Suppliers',
   product_settings: 'Product settings',
+  online_orders: 'Online orders',
 };
 
 export const ROLE_LABELS = {
@@ -66,4 +68,35 @@ export const expiryInfo = (date) => {
   if (days < 0) return { tone: 'expired', label: 'Expired', days };
   if (days <= 90) return { tone: 'soon', label: `${days}d left`, days };
   return { tone: 'ok', label: date, days };
+};
+
+/** Online order steps (same as the backend) */
+export const ORDER_STATUS = {
+  pending: { label: 'Order placed', bn: 'অর্ডার করা হয়েছে', icon: 'time', tone: '#0E7490', soft: '#E0F2FE' },
+  confirmed: { label: 'Confirmed', bn: 'নিশ্চিত হয়েছে', icon: 'checkmark-done', tone: '#085CA8', soft: '#E4EEF8' },
+  packed: { label: 'Packed', bn: 'প্যাক করা হয়েছে', icon: 'cube', tone: '#7C3AED', soft: '#EDE9FE' },
+  out_for_delivery: { label: 'Out for delivery', bn: 'ডেলিভারিতে আছে', icon: 'bicycle', tone: '#D97706', soft: '#FEF3C7' },
+  ready_for_pickup: { label: 'Ready for pickup', bn: 'নিতে আসুন', icon: 'storefront', tone: '#D97706', soft: '#FEF3C7' },
+  completed: { label: 'Delivered', bn: 'পৌঁছে গেছে', icon: 'checkmark-circle', tone: '#008A3D', soft: '#E3F4EA' },
+  cancelled: { label: 'Cancelled', bn: 'বাতিল', icon: 'close-circle', tone: '#64748b', soft: '#f1f5f9' },
+};
+export const orderSteps = (fulfillment) => ['pending', 'confirmed', 'packed', fulfillment === 'pickup' ? 'ready_for_pickup' : 'out_for_delivery', 'completed'];
+export const ORDER_ACTION_LABEL = {
+  confirmed: 'Confirm order',
+  packed: 'Mark packed',
+  out_for_delivery: 'Send for delivery',
+  ready_for_pickup: 'Ready for pickup',
+  completed: 'Mark delivered',
+};
+
+/** "2026-12-11T09:30:00Z" -> "11 Dec, 3:30 PM" */
+export const orderTime = (v) => {
+  if (!v) return '';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return '';
+  const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  let h = d.getHours();
+  const ap = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return `${String(d.getDate()).padStart(2, '0')} ${M[d.getMonth()]}, ${h}:${String(d.getMinutes()).padStart(2, '0')} ${ap}`;
 };

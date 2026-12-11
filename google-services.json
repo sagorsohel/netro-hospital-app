@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1032780539986",
+    "project_id": "netropharmacy",
+    "storage_bucket": "netropharmacy.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1032780539986:android:ee69fbc2371483ec9fd78b",
+        "android_client_info": {
+          "package_name": "com.sagorsohel.netroapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAS804CZONgEXM1RVXL2cIC_KoP6PpkkPc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

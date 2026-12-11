@@ -7,7 +7,8 @@ import { Provider, useDispatch, useSelector } from 'react-redux';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { store } from '../store';
 import { restoreSession } from '../store/session';
-import { selectIsLoggedIn, selectIsPharmacy, selectIsShareholder } from '../store/slices/authSlice';
+import { selectIsCustomer, selectIsLoggedIn, selectIsPharmacy, selectIsShareholder } from '../store/slices/authSlice';
+import { useNotificationTaps } from '../lib/use-notification-taps';
 import { AnimatedSplash } from '../components/animated-splash';
 import { COLORS } from '../constants/theme';
 
@@ -20,6 +21,7 @@ function RootNavigator() {
   const loggedIn = useSelector(selectIsLoggedIn);
   const isShareholder = useSelector(selectIsShareholder);
   const isPharmacy = useSelector(selectIsPharmacy);
+  const isCustomer = useSelector(selectIsCustomer);
   const [showIntro, setShowIntro] = useState(true);
 
   useEffect(() => {
@@ -38,7 +40,12 @@ function RootNavigator() {
   const segments = useSegments();
   useEffect(() => {
     if (ready && isPharmacy && segments[0] !== 'pharmacy') router.replace('/pharmacy');
-  }, [ready, isPharmacy, segments, router]);
+    // a customer login always opens the shop
+    if (ready && isCustomer && segments[0] !== 'customer') router.replace('/customer');
+  }, [ready, isPharmacy, isCustomer, segments, router]);
+
+  // tapping an order notification opens that order
+  useNotificationTaps(ready && (isPharmacy || isCustomer) ? (isPharmacy ? '/pharmacy/' : '/customer/') : null);
 
   return (
     <>
@@ -53,9 +60,14 @@ function RootNavigator() {
           <Stack.Protected guard={isPharmacy}>
             <Stack.Screen name="pharmacy" />
           </Stack.Protected>
-          {/* login: only when logged out */}
+          {/* customer app: members who got membership from a pharmacy */}
+          <Stack.Protected guard={isCustomer}>
+            <Stack.Screen name="customer" />
+          </Stack.Protected>
+          {/* login + first-time password: only when logged out */}
           <Stack.Protected guard={!loggedIn}>
             <Stack.Screen name="login" />
+            <Stack.Screen name="set-password" options={{ animation: 'slide_from_right' }} />
           </Stack.Protected>
         </Stack>
       )}

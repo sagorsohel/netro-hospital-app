@@ -39,3 +39,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Firebase service account (private key) — never commit; upload it with `eas credentials`
+*firebase-adminsdk*.json
+service-account*.json

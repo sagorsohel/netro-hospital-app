@@ -16,6 +16,7 @@ import { useRouter } from 'expo-router';
 import { CurvedHeader } from '../components/curves';
 import { useLoginMutation } from '../store/api/shareholderApi';
 import { usePharmacyLoginMutation } from '../store/api/pharmacyApi';
+import { useCustomerLoginMutation } from '../store/api/customerApi';
 import { saveLogin } from '../store/session';
 import { COLORS, RADIUS, SHADOW } from '../constants/theme';
 
@@ -25,7 +26,8 @@ export default function LoginScreen() {
   const router = useRouter();
   const [login, { isLoading: shLoading }] = useLoginMutation();
   const [pharmacyLogin, { isLoading: phLoading }] = usePharmacyLoginMutation();
-  const isLoading = shLoading || phLoading;
+  const [customerLogin, { isLoading: cuLoading }] = useCustomerLoginMutation();
+  const isLoading = shLoading || phLoading || cuLoading;
   const [email, setEmail] = useState('');
   const [pharmacyId, setPharmacyId] = useState('');
   const [needPharmacyId, setNeedPharmacyId] = useState(false);
@@ -45,24 +47,52 @@ export default function LoginScreen() {
       return;
     }
     if (!isEmail) {
-      // pharmacy owner / manager / staff: the pharmacy is found from the phone number
+      // 1) pharmacy owner / manager / staff: the pharmacy is found from the phone number
+      let pharmacyError = null;
       try {
         const res = await pharmacyLogin({ phone: email, password, pharmacyId: needPharmacyId ? pharmacyId : undefined }).unwrap();
         await dispatch(saveLogin({ kind: 'pharmacy', token: res.token, user: res.user, pharmacy: res.pharmacy }));
         router.replace('/pharmacy');
+        return;
       } catch (e) {
-        const msg = e?.message || '';
-        if (/more than one pharmacy/i.test(msg)) {
-          setNeedPharmacyId(true);
-          setError(msg);
-        } else if (/pharmacy id/i.test(msg) && !needPharmacyId) {
-          // the server could not find the pharmacy by itself: ask for the ID once
-          setNeedPharmacyId(true);
-          setError('Type your Pharmacy ID (e.g. 1001) and sign in again.');
-        } else {
-          setError(msg || 'Login failed. Please try again.');
+        pharmacyError = e;
+      }
+      const msg = pharmacyError?.message || '';
+      if (/more than one pharmacy/i.test(msg)) {
+        setNeedPharmacyId(true);
+        setError(msg);
+        return;
+      }
+      if (pharmacyError?.status === 403) {
+        setError(msg);
+        return;
+      }
+      // 2) not on a pharmacy team: try the customer (member) login with the same phone + password
+      if (!needPharmacyId) {
+        try {
+          const res = await customerLogin({ phone: email, password }).unwrap();
+          await dispatch(saveLogin({ kind: 'customer', token: res.token, user: res.user }));
+          router.replace('/customer');
+          return;
+        } catch (ce) {
+          if (ce?.code === 'PASSWORD_NOT_SET') {
+            // member who has not chosen a password yet
+            router.push({ pathname: '/set-password', params: { phone: email.trim() } });
+            return;
+          }
+          if (ce?.status === 403) {
+            setError(ce.message);
+            return;
+          }
         }
       }
+      if (/pharmacy id/i.test(msg) && !needPharmacyId) {
+        // an older server could not find the pharmacy by itself: ask for the ID once
+        setNeedPharmacyId(true);
+        setError('Type your Pharmacy ID (e.g. 1001) and sign in again.');
+        return;
+      }
+      setError(msg || 'Login failed. Please try again.');
       return;
     }
     try {
@@ -96,8 +126,8 @@ export default function LoginScreen() {
               </View>
             </View>
             <Text style={styles.heroTitle}>Welcome back</Text>
-            <Text style={styles.heroSub}>Shareholders and pharmacy team</Text>
-            <Text style={styles.heroBangla}>শেয়ারহোল্ডার ও ফার্মেসি লগইন</Text>
+            <Text style={styles.heroSub}>Members, pharmacy team and shareholders</Text>
+            <Text style={styles.heroBangla}>মেম্বার, ফার্মেসি ও শেয়ারহোল্ডার লগইন</Text>
           </View>
         </CurvedHeader>
 
@@ -204,10 +234,26 @@ export default function LoginScreen() {
             </Pressable>
           </View>
 
+          {/* new members: the pharmacy gave membership, now choose a password */}
+          <Pressable
+            onPress={() => router.push({ pathname: '/set-password', params: looksLikePhone ? { phone: email.trim() } : {} })}
+            style={({ pressed }) => [styles.firstTime, SHADOW.card, pressed && { opacity: 0.85 }]}
+            accessibilityRole="button"
+          >
+            <View style={styles.firstIcon}>
+              <Ionicons name="key" size={18} color={COLORS.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.firstTitle}>New member? Set your password</Text>
+              <Text style={styles.firstSub}>প্রথমবার? Member ID দিয়ে পাসওয়ার্ড সেট করুন</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={COLORS.slate400} />
+          </Pressable>
+
           <View style={styles.note}>
             <Ionicons name="shield-checkmark-outline" size={16} color={COLORS.primary} />
             <Text style={styles.noteText}>
-              Your login is given by Netro Hospital. Forgot it? Contact the hospital office to reset your password.
+              Membership is given at the Netro pharmacy counter. Forgot your password? Ask the pharmacy to reset it.
             </Text>
           </View>
         </View>
@@ -296,6 +342,10 @@ const styles = StyleSheet.create({
   },
   buttonText: { color: COLORS.white, fontSize: 16, fontWeight: '800', letterSpacing: 0.3 },
   buttonArrow: { width: 30, height: 30, borderRadius: 15, backgroundColor: COLORS.white, alignItems: 'center', justifyContent: 'center' },
-  note: { flexDirection: 'row', gap: 8, marginTop: 20, paddingHorizontal: 8 },
+  firstTime: { marginTop: 18, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 22, backgroundColor: COLORS.white },
+  firstIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: COLORS.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  firstTitle: { fontSize: 14, fontWeight: '800', color: COLORS.dark },
+  firstSub: { fontSize: 12, color: COLORS.slate500, marginTop: 2 },
+  note: { flexDirection: 'row', gap: 8, marginTop: 18, paddingHorizontal: 8 },
   noteText: { flex: 1, fontSize: 12.5, color: COLORS.slate500, lineHeight: 18 },
 });

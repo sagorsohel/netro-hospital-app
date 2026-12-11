@@ -151,6 +151,26 @@ export const pharmacyApi = baseApi.injectEndpoints({
       query: (body) => ({ url: '/pharmacy-invoices', method: 'POST', body }),
       invalidatesTags: ['PhSales', 'PhStock', 'PhCustomers'],
     }),
+
+    // online orders from the customer app (main branch)
+    getOnlineOrderSummary: builder.query({
+      query: () => '/online-orders/summary',
+      transformResponse: (res) => res.data,
+      providesTags: ['PhOrders'],
+    }),
+    getOnlineOrders: builder.query({
+      query: (params) => ({ url: '/online-orders', params: { limit: 50, ...params } }),
+      providesTags: ['PhOrders'],
+    }),
+    getOnlineOrder: builder.query({
+      query: (id) => `/online-orders/${id}`,
+      transformResponse: (res) => res.data,
+      providesTags: ['PhOrders'],
+    }),
+    updateOnlineOrderStatus: builder.mutation({
+      query: ({ id, status, reason }) => ({ url: `/online-orders/${id}/status`, method: 'PATCH', body: { status, reason } }),
+      invalidatesTags: ['PhOrders', 'PhStock', 'PhSales'],
+    }),
   }),
   overrideExisting: true,
 });
@@ -175,4 +195,8 @@ export const {
   useGetPharmacySellersQuery,
   useGetPharmacySalesQuery,
   useGetPharmacySaleQuery,
+  useGetOnlineOrderSummaryQuery,
+  useGetOnlineOrdersQuery,
+  useGetOnlineOrderQuery,
+  useUpdateOnlineOrderStatusMutation,
 } = pharmacyApi;
