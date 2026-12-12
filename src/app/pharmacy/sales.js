@@ -75,17 +75,19 @@ export default function SalesList() {
           ListFooterComponent={isFetching && page > 1 ? <ActivityIndicator color={COLORS.primary} style={{ margin: 16 }} /> : null}
           renderItem={({ item: s }) => {
             const due = num(s.dueAmount);
+            // delivered order from the customer app
+            const fromApp = s.source === 'app' || /^online order/i.test(String(s.paymentMethod || ''));
             return (
               <Pressable onPress={() => router.push(`/pharmacy/sale/${s.id}`)} style={({ pressed }) => [styles.card, SHADOW.card, pressed && { transform: [{ scale: 0.99 }] }]}>
-                <View style={[styles.icon, { backgroundColor: due > 0 ? COLORS.accentSoft : COLORS.primarySoft }]}>
-                  <Ionicons name="receipt-outline" size={18} color={due > 0 ? COLORS.accent : COLORS.primary} />
+                <View style={[styles.icon, { backgroundColor: due > 0 ? COLORS.accentSoft : fromApp ? '#EDE9FE' : COLORS.primarySoft }]}>
+                  <Ionicons name={fromApp ? 'phone-portrait-outline' : 'receipt-outline'} size={18} color={due > 0 ? COLORS.accent : fromApp ? '#7C3AED' : COLORS.primary} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.name} numberOfLines={1}>
                     {s.customerName}
                   </Text>
                   <Text style={styles.meta} numberOfLines={1}>
-                    #{s.invoiceNo} · {prettyDate(s.createdAt)}
+                    {fromApp ? 'App order · ' : ''}#{s.invoiceNo} · {prettyDate(s.createdAt)}
                     {s.sellerName ? ` · ${s.sellerName}` : ''}
                   </Text>
                 </View>

@@ -234,18 +234,32 @@ export default function LoginScreen() {
             </Pressable>
           </View>
 
-          {/* new members: the pharmacy gave membership, now choose a password */}
+          {/* customers: make an account in the app, or finish the membership the pharmacy gave */}
+          <Pressable
+            onPress={() => router.push({ pathname: '/register', params: looksLikePhone ? { phone: email.trim() } : {} })}
+            style={({ pressed }) => [styles.firstTime, styles.signup, SHADOW.card, pressed && { opacity: 0.9 }]}
+            accessibilityRole="button"
+          >
+            <View style={[styles.firstIcon, { backgroundColor: 'rgba(255,255,255,0.18)' }]}>
+              <Ionicons name="person-add" size={18} color={COLORS.white} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.firstTitle, { color: COLORS.white }]}>New here? Create an account</Text>
+              <Text style={[styles.firstSub, { color: COLORS.cream }]}>নতুন অ্যাকাউন্ট খুলে ওষুধ অর্ডার করুন</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={COLORS.white} />
+          </Pressable>
           <Pressable
             onPress={() => router.push({ pathname: '/set-password', params: looksLikePhone ? { phone: email.trim() } : {} })}
-            style={({ pressed }) => [styles.firstTime, SHADOW.card, pressed && { opacity: 0.85 }]}
+            style={({ pressed }) => [styles.firstTime, { marginTop: 10 }, SHADOW.card, pressed && { opacity: 0.85 }]}
             accessibilityRole="button"
           >
             <View style={styles.firstIcon}>
               <Ionicons name="key" size={18} color={COLORS.primary} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.firstTitle}>New member? Set your password</Text>
-              <Text style={styles.firstSub}>প্রথমবার? Member ID দিয়ে পাসওয়ার্ড সেট করুন</Text>
+              <Text style={styles.firstTitle}>Got a Member ID? Set your password</Text>
+              <Text style={styles.firstSub}>ফার্মেসি থেকে মেম্বারশিপ পেয়েছেন? পাসওয়ার্ড সেট করুন</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={COLORS.slate400} />
           </Pressable>
@@ -253,7 +267,7 @@ export default function LoginScreen() {
           <View style={styles.note}>
             <Ionicons name="shield-checkmark-outline" size={16} color={COLORS.primary} />
             <Text style={styles.noteText}>
-              Membership is given at the Netro pharmacy counter. Forgot your password? Ask the pharmacy to reset it.
+              Forgot your password? Ask the Netro pharmacy counter to reset it.
             </Text>
           </View>
         </View>
@@ -343,6 +357,7 @@ const styles = StyleSheet.create({
   buttonText: { color: COLORS.white, fontSize: 16, fontWeight: '800', letterSpacing: 0.3 },
   buttonArrow: { width: 30, height: 30, borderRadius: 15, backgroundColor: COLORS.white, alignItems: 'center', justifyContent: 'center' },
   firstTime: { marginTop: 18, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 22, backgroundColor: COLORS.white },
+  signup: { backgroundColor: COLORS.primaryDeep },
   firstIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: COLORS.primarySoft, alignItems: 'center', justifyContent: 'center' },
   firstTitle: { fontSize: 14, fontWeight: '800', color: COLORS.dark },
   firstSub: { fontSize: 12, color: COLORS.slate500, marginTop: 2 },

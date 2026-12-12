@@ -3,7 +3,7 @@ import { baseApi } from './baseApi';
 const clean = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== undefined && v !== null && v !== '' && v !== 'all'));
 
 /**
- * Customer app (members): login, profile, shop of the main branch, orders and tracking.
+ * Customer app (members and app sign-ups): login, sign-up, profile, shop of the main branch, orders and tracking.
  */
 export const customerApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -17,6 +17,14 @@ export const customerApi = baseApi.injectEndpoints({
         url: '/customer-auth/set-password',
         method: 'POST',
         body: { phone: phone.trim(), memberCode: memberCode.trim(), password },
+      }),
+    }),
+    // new account from the app -> { token, user }  (409 code ACCOUNT_EXISTS / MEMBER_SET_PASSWORD)
+    customerRegister: builder.mutation({
+      query: ({ name, phone, password, address }) => ({
+        url: '/customer-auth/register',
+        method: 'POST',
+        body: { name: name.trim(), phone: phone.trim(), password, address: address?.trim() || undefined },
       }),
     }),
     getCustomerMe: builder.query({
@@ -66,6 +74,12 @@ export const customerApi = baseApi.injectEndpoints({
       query: ({ id, reason }) => ({ url: `/shop/orders/${id}/cancel`, method: 'POST', body: { reason } }),
       invalidatesTags: ['CuOrders'],
     }),
+    // medicine reminders set by the main branch -> { version, today, pharmacy, reminders }
+    getMyReminders: builder.query({
+      query: () => '/shop/reminders',
+      transformResponse: (res) => res.data,
+      providesTags: ['CuReminders'],
+    }),
     // prescription photo / PDF -> { url }
     uploadPrescription: builder.mutation({
       // asset from expo-image-picker / expo-document-picker
@@ -83,6 +97,7 @@ export const customerApi = baseApi.injectEndpoints({
 export const {
   useCustomerLoginMutation,
   useCustomerSetPasswordMutation,
+  useCustomerRegisterMutation,
   useGetCustomerMeQuery,
   useUpdateCustomerMeMutation,
   useCustomerChangePasswordMutation,
@@ -94,4 +109,5 @@ export const {
   useGetMyOrderQuery,
   useCancelMyOrderMutation,
   useUploadPrescriptionMutation,
+  useGetMyRemindersQuery,
 } = customerApi;

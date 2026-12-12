@@ -168,7 +168,13 @@ export default function SetPasswordScreen() {
 
         <View style={styles.note}>
           <Ionicons name="information-circle-outline" size={16} color={COLORS.primary} />
-          <Text style={styles.noteText}>Not a member yet? Ask at the Netro pharmacy counter to give you app membership.</Text>
+          <Text style={styles.noteText}>
+            No Member ID?{' '}
+            <Text style={{ color: COLORS.primary, fontWeight: '800' }} onPress={() => router.replace({ pathname: '/register', params: phone ? { phone } : {} })}>
+              Create a new account
+            </Text>{' '}
+            instead.
+          </Text>
         </View>
       </View>
     </KeyboardAwareScrollView>

@@ -64,10 +64,11 @@ function RootNavigator() {
           <Stack.Protected guard={isCustomer}>
             <Stack.Screen name="customer" />
           </Stack.Protected>
-          {/* login + first-time password: only when logged out */}
+          {/* login, sign-up, first-time password: only when logged out */}
           <Stack.Protected guard={!loggedIn}>
             <Stack.Screen name="login" />
             <Stack.Screen name="set-password" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="register" options={{ animation: 'slide_from_right' }} />
           </Stack.Protected>
         </Stack>
       )}

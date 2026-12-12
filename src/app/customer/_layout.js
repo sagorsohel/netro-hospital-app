@@ -5,6 +5,8 @@ import { useGetCustomerMeQuery } from '../../store/api/customerApi';
 import { customerProfileUpdated } from '../../store/slices/authSlice';
 import { saveCustomerPatch } from '../../store/session';
 import { COLORS } from '../../constants/theme';
+import { useMedicineAlarms } from '../../lib/use-medicine-alarms';
+import { MedicineAlarm } from '../../components/medicine-alarm';
 
 /** Customer app: Shop / Cart / Orders / Profile tabs, plus order tracking on top */
 export default function CustomerLayout() {
@@ -16,10 +18,16 @@ export default function CustomerLayout() {
     dispatch(saveCustomerPatch(data));
   }, [data, dispatch]);
 
+  // medicine alarms set by the main branch
+  const { alarm, closeAlarm } = useMedicineAlarms();
+
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: COLORS.paper } }}>
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="order/[id]" options={{ animation: 'slide_from_right' }} />
-    </Stack>
+    <>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: COLORS.paper } }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="order/[id]" options={{ animation: 'slide_from_right' }} />
+      </Stack>
+      <MedicineAlarm alarm={alarm} onClose={closeAlarm} />
+    </>
   );
 }
