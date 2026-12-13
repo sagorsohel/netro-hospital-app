@@ -12,6 +12,7 @@ export const ALL_PHARMACY_PERMISSIONS = [
   'suppliers',
   'product_settings',
   'online_orders',
+  'staff_sales',
 ];
 
 export const PERMISSION_LABELS = {
@@ -27,6 +28,7 @@ export const PERMISSION_LABELS = {
   suppliers: 'Suppliers',
   product_settings: 'Product settings',
   online_orders: 'Online orders',
+  staff_sales: 'Staff sales history',
 };
 
 export const ROLE_LABELS = {
