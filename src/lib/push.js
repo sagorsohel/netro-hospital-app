@@ -38,7 +38,24 @@ export async function getPushToken() {
         lightColor: '#008A3D',
         sound: 'default',
       });
+      // pharmacy staff: a new app order rings with its own sound (assets/sounds/new_order.wav).
+      // Android can't change a channel's sound later, so this is a separate channel.
+      await Notifications.setNotificationChannelAsync('new-orders', {
+        name: 'New app orders',
+        description: 'Rings when a customer orders from the app',
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 400, 200, 400, 200, 400],
+        lightColor: '#008A3D',
+        sound: 'new_order.wav',
+        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+        bypassDnd: false,
+      });
     }
+    // "Confirm" button right on the new-order notification (opens the app and confirms)
+    await Notifications.setNotificationCategoryAsync('new_order', [
+      { identifier: 'confirm', buttonTitle: '✅ Confirm', options: { opensAppToForeground: true } },
+      { identifier: 'open', buttonTitle: 'View · দেখুন', options: { opensAppToForeground: true } },
+    ]).catch(() => {});
     let { status } = await Notifications.getPermissionsAsync();
     if (status !== 'granted') ({ status } = await Notifications.requestPermissionsAsync());
     if (status !== 'granted') return null;

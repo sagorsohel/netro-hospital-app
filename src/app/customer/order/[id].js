@@ -92,6 +92,11 @@ export default function CustomerOrder() {
           <Card style={{ marginTop: 14 }}>
             <SectionTitle icon={o.fulfillment === 'pickup' ? 'storefront' : 'location'} title={o.fulfillment === 'pickup' ? 'Pickup from' : 'Deliver to'} tone={COLORS.secondary} />
             <Text style={styles.addr}>{o.fulfillment === 'pickup' ? [o.pharmacy?.name, o.pharmacy?.address].filter(Boolean).join('\n') : o.deliveryAddress}</Text>
+            {o.fulfillment !== 'pickup' && o.distanceKm ? (
+              <Text style={styles.note}>
+                {Number(o.distanceKm).toFixed(1)} km from the pharmacy · delivery charge ৳{Number(o.deliveryCharge || 0).toFixed(0)}
+              </Text>
+            ) : null}
             {o.note ? <Text style={styles.note}>Note: {o.note}</Text> : null}
             {o.prescriptionUrl ? (
               <Pressable onPress={() => Linking.openURL(o.prescriptionUrl)} style={styles.rx} accessibilityRole="link">

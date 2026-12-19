@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,7 +16,7 @@ const REASONS = ['Out of stock', 'Customer not reachable', 'Prescription needed'
 
 /** One online order for the pharmacy: details + next step buttons */
 export default function PharmacyOnlineOrder() {
-  const { id } = useLocalSearchParams();
+  const { id, confirm } = useLocalSearchParams();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { data: o, isLoading, isFetching, error, refetch } = useGetOnlineOrderQuery(id, { pollingInterval: 20000 });
@@ -36,6 +36,15 @@ export default function PharmacyOnlineOrder() {
       setMsg({ ok: false, text: e?.message || 'Could not update the order.' });
     }
   };
+
+  // opened from the notification's "Confirm" button: confirm once the order has loaded
+  const autoDone = useRef(false);
+  useEffect(() => {
+    if (confirm !== '1' || !o || autoDone.current) return;
+    autoDone.current = true;
+    if (o.status === 'pending') go('confirmed');
+    else if (o.confirmedByName) setMsg({ ok: false, text: `${o.confirmedByName} already confirmed this order.` });
+  }, [confirm, o]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const next = (o?.nextStatuses || []).filter((s) => s !== 'cancelled');
   const canCancel = (o?.nextStatuses || []).includes('cancelled');
@@ -83,6 +92,34 @@ export default function PharmacyOnlineOrder() {
               <Ionicons name={o.fulfillment === 'pickup' ? 'storefront' : 'location'} size={16} color={COLORS.primary} />
               <Text style={styles.whereText}>{o.fulfillment === 'pickup' ? 'Customer will pick up at the counter' : o.deliveryAddress}</Text>
             </View>
+            {o.fulfillment !== 'pickup' && (o.distanceKm || o.deliveryLat) ? (
+              <View style={styles.distRow}>
+                {o.distanceKm ? (
+                  <Text style={styles.distText}>
+                    {Number(o.distanceKm).toFixed(1)} km · delivery ৳{Number(o.deliveryCharge || 0).toFixed(0)}
+                  </Text>
+                ) : null}
+                {o.deliveryLat && o.deliveryLng ? (
+                  <Pressable
+                    onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${o.deliveryLat},${o.deliveryLng}`)}
+                    style={styles.mapLink}
+                    accessibilityRole="link"
+                  >
+                    <Ionicons name="navigate" size={14} color={COLORS.secondary} />
+                    <Text style={styles.mapLinkText}>Open in map</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+            {o.confirmedByName ? (
+              <View style={styles.confirmedBy}>
+                <Ionicons name="person-circle" size={16} color={COLORS.primaryDeep} />
+                <Text style={styles.confirmedByText}>
+                  Confirmed by {o.confirmedByName}
+                  {o.confirmedAt ? ` · ${orderTime(o.confirmedAt)}` : ''}
+                </Text>
+              </View>
+            ) : null}
             {o.note ? <Text style={styles.note}>Note: {o.note}</Text> : null}
             {o.prescriptionUrl ? (
               <Pressable onPress={() => Linking.openURL(o.prescriptionUrl)} style={styles.rx} accessibilityRole="link">
@@ -158,6 +195,12 @@ export default function PharmacyOnlineOrder() {
 }
 
 const styles = StyleSheet.create({
+  distRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
+  distText: { fontSize: 12.5, fontWeight: '800', color: COLORS.slate700 },
+  mapLink: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: COLORS.secondarySoft },
+  mapLinkText: { fontSize: 12, fontWeight: '800', color: COLORS.secondary },
+  confirmedBy: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, padding: 8, borderRadius: 10, backgroundColor: COLORS.primarySoft },
+  confirmedByText: { fontSize: 12.5, fontWeight: '700', color: COLORS.primaryInk },
   root: { flex: 1, backgroundColor: COLORS.paper },
   top: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingBottom: 6 },
   back: { width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.white, alignItems: 'center', justifyContent: 'center', ...SHADOW.card },

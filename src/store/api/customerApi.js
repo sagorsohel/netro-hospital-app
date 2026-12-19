@@ -56,6 +56,21 @@ export const customerApi = baseApi.injectEndpoints({
       providesTags: ['CuShop'],
     }),
 
+    // delivery: charge for a map location -> { deliverable, charge, distanceKm, mode, message }
+    getDeliveryQuote: builder.mutation({
+      query: ({ lat, lng }) => ({ url: '/shop/delivery-quote', method: 'POST', body: { lat, lng } }),
+      transformResponse: (res) => res.data,
+    }),
+    // map search + address for a pin (OpenStreetMap now, Google once the server has a key)
+    geoSearch: builder.query({
+      query: (q) => ({ url: '/shop/geo/search', params: { q } }),
+      transformResponse: (res) => res.data,
+    }),
+    geoReverse: builder.query({
+      query: ({ lat, lng }) => ({ url: '/shop/geo/reverse', params: { lat, lng } }),
+      transformResponse: (res) => res.data,
+    }),
+
     // orders
     placeOrder: builder.mutation({
       query: (body) => ({ url: '/shop/orders', method: 'POST', body }),
@@ -110,4 +125,7 @@ export const {
   useCancelMyOrderMutation,
   useUploadPrescriptionMutation,
   useGetMyRemindersQuery,
+  useGetDeliveryQuoteMutation,
+  useLazyGeoSearchQuery,
+  useLazyGeoReverseQuery,
 } = customerApi;

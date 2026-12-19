@@ -19,7 +19,15 @@ export function useNotificationTaps(allowedPrefix) {
       const url = response?.notification?.request?.content?.data?.url;
       if (!url || typeof url !== 'string' || handled.current === id) return;
       handled.current = id;
-      if (url.startsWith(allowedPrefix)) router.push(url);
+      if (!url.startsWith(allowedPrefix)) return;
+      // the "Confirm" button on a new-order notification: open the order and confirm it there
+      // (the order screen shows who got there first if someone else already confirmed)
+      if (response?.actionIdentifier === 'confirm') {
+        Notifications.dismissNotificationAsync(id).catch(() => {});
+        router.push(`${url}${url.includes('?') ? '&' : '?'}confirm=1`);
+        return;
+      }
+      router.push(url);
     };
     // the app was opened from a notification
     Notifications.getLastNotificationResponseAsync()

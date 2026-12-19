@@ -9,7 +9,8 @@ import { useDispatch, useSelector } from 'react-redux';
 import { PharmacyHeader, Field, Stepper, PrimaryButton } from '../../../components/pharmacy-ui';
 import { Card, SectionTitle } from '../../../components/ui';
 import { MedThumb } from '../../../components/order-ui';
-import { useGetShopInfoQuery, usePlaceOrderMutation, useUploadPrescriptionMutation } from '../../../store/api/customerApi';
+import { useGetDeliveryQuoteMutation, useGetShopInfoQuery, usePlaceOrderMutation, useUploadPrescriptionMutation } from '../../../store/api/customerApi';
+import { DeliveryLocationPicker } from '../../../components/delivery-location-picker';
 import { cartCleared, removeFromCart, selectCartLines, selectCartTotal, setCartQty } from '../../../store/slices/cartSlice';
 import { isPdf } from '../../../lib/config';
 import { taka } from '../../../lib/format';
@@ -31,6 +32,13 @@ export default function CartScreen() {
   const [note, setNote] = useState('');
   const [rx, setRx] = useState(null); // { url, name }
   const [error, setError] = useState('');
+  // delivery location on the map + the charge the server worked out for it
+  const [spot, setSpot] = useState(user?.location || null); // { lat, lng }
+  const [mapOpen, setMapOpen] = useState(false);
+  const [quote, setQuote] = useState(null); // { deliverable, charge, distanceKm, message }
+  const [getQuote, { isLoading: quoting }] = useGetDeliveryQuoteMutation();
+  const pricing = info?.deliveryPricing;
+  const perKm = pricing?.mode === 'per_km';
 
   // follow what the pharmacy offers
   useEffect(() => {
@@ -42,7 +50,23 @@ export default function CartScreen() {
     if (!address && user?.address) setAddress(user.address);
   }, [user?.address]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const delivery = fulfillment === 'delivery' ? Number(info?.deliveryCharge || 0) : 0;
+  // ask the server for the charge whenever the pin moves
+  useEffect(() => {
+    if (!spot || fulfillment !== 'delivery' || !info?.deliveryEnabled) return;
+    let alive = true;
+    getQuote(spot)
+      .unwrap()
+      .then((q) => alive && setQuote(q))
+      .catch((e) => alive && setQuote({ deliverable: false, charge: null, message: e?.message || 'Could not get the delivery charge.' }));
+    return () => {
+      alive = false;
+    };
+  }, [spot?.lat, spot?.lng, fulfillment, info?.deliveryEnabled, pricing?.mode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const quoted = quote && quote.deliverable && quote.charge !== null && quote.charge !== undefined;
+  const delivery = fulfillment === 'delivery' ? (quoted ? Number(quote.charge) : perKm ? 0 : Number(info?.deliveryCharge || 0)) : 0;
+  const needsPin = fulfillment === 'delivery' && Boolean(pricing?.needsLocation);
+  const outOfRange = fulfillment === 'delivery' && quote && !quote.deliverable && quote.distanceKm;
   const total = subtotal + delivery;
 
   const sendFile = async (asset) => {
@@ -69,10 +93,14 @@ export default function CartScreen() {
     setError('');
     if (!lines.length) return;
     if (fulfillment === 'delivery' && address.trim().length < 5) return setError('Write your full delivery address.');
+    if (needsPin && !spot) return setError('Set your delivery location on the map so we can work out the delivery charge.');
+    if (outOfRange) return setError(quote.message || 'Home delivery does not reach this location. Choose pickup.');
     try {
       const res = await placeOrder({
         fulfillment,
         deliveryAddress: fulfillment === 'delivery' ? address.trim() : undefined,
+        deliveryLat: fulfillment === 'delivery' && spot ? spot.lat : undefined,
+        deliveryLng: fulfillment === 'delivery' && spot ? spot.lng : undefined,
         note: note.trim() || undefined,
         prescriptionUrl: rx?.url,
         items: lines.map((l) => ({ medicineId: l.medicineId, unitType: l.unitType, quantity: l.quantity })),
@@ -136,7 +164,17 @@ export default function CartScreen() {
           ) : (
             <View style={styles.ways}>
               {[
-                { key: 'delivery', icon: 'bicycle', title: 'Home delivery', sub: info?.deliveryCharge ? `Charge ${taka(info.deliveryCharge)}` : 'Free delivery', on: info?.deliveryEnabled },
+                {
+                  key: 'delivery',
+                  icon: 'bicycle',
+                  title: 'Home delivery',
+                  sub: perKm
+                    ? `${taka(pricing.perKmRate)} / km${pricing.baseCharge ? ` · from ${taka(Math.max(pricing.baseCharge, pricing.minCharge))}` : ''}`
+                    : info?.deliveryCharge
+                      ? `Charge ${taka(info.deliveryCharge)}`
+                      : 'Free delivery',
+                  on: info?.deliveryEnabled,
+                },
                 { key: 'pickup', icon: 'storefront', title: 'Pickup', sub: 'From the counter', on: info?.pickupEnabled },
               ].map((w) => {
                 const sel = fulfillment === w.key;
@@ -157,6 +195,32 @@ export default function CartScreen() {
               })}
             </View>
           )}
+          {fulfillment === 'delivery' ? (
+            <Pressable onPress={() => setMapOpen(true)} style={[styles.mapBtn, spot && styles.mapBtnOn]} accessibilityRole="button">
+              <Ionicons name={spot ? 'location' : 'map-outline'} size={20} color={COLORS.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.mapBtnTitle}>{spot ? 'Delivery location set' : 'Set location on map'}</Text>
+                <Text style={styles.mapBtnSub}>
+                  {quoting
+                    ? 'Working out the distance…'
+                    : quote?.distanceKm !== null && quote?.distanceKm !== undefined
+                      ? `${Number(quote.distanceKm).toFixed(1)} km away${quoted ? ` · delivery ${taka(quote.charge)}` : ''}`
+                      : spot
+                        ? 'Tap to change'
+                        : needsPin
+                          ? 'Needed to work out the delivery charge · ম্যাপে লোকেশন দিন'
+                          : 'Helps the rider find you'}
+                </Text>
+              </View>
+              {quoting ? <ActivityIndicator size="small" color={COLORS.primary} /> : <Ionicons name="chevron-forward" size={18} color={COLORS.slate400} />}
+            </Pressable>
+          ) : null}
+          {outOfRange ? (
+            <View style={[styles.error, { marginTop: 10 }]}>
+              <Ionicons name="alert-circle" size={17} color={COLORS.accent} />
+              <Text style={styles.errorText}>{quote.message}</Text>
+            </View>
+          ) : null}
           {fulfillment === 'delivery' ? (
             <Field
               label="Delivery address"
@@ -223,8 +287,11 @@ export default function CartScreen() {
           </View>
           {fulfillment === 'delivery' ? (
             <View style={styles.sumRow}>
-              <Text style={styles.sumLabel}>Delivery charge</Text>
-              <Text style={styles.sumValue}>{delivery ? taka(delivery, 2) : 'Free'}</Text>
+              <Text style={styles.sumLabel}>
+                Delivery charge
+                {quoted && quote.distanceKm !== null && quote.distanceKm !== undefined ? ` · ${Number(quote.distanceKm).toFixed(1)} km` : ''}
+              </Text>
+              <Text style={styles.sumValue}>{perKm && !quoted ? 'Set location' : delivery ? taka(delivery, 2) : 'Free'}</Text>
             </View>
           ) : null}
           <View style={[styles.sumRow, styles.totalRow]}>
@@ -250,9 +317,27 @@ export default function CartScreen() {
           </View>
         ) : null}
 
-        <PrimaryButton title={`Place order · ${taka(total, 2)}`} icon="checkmark-circle" onPress={submit} loading={placing} disabled={closed || uploading} style={{ marginTop: 16 }} />
+        <PrimaryButton
+          title={`Place order · ${taka(total, 2)}`}
+          icon="checkmark-circle"
+          onPress={submit}
+          loading={placing}
+          disabled={closed || uploading || quoting || Boolean(outOfRange) || (needsPin && !spot)}
+          style={{ marginTop: 16 }}
+        />
         <Text style={styles.small}>Prices are checked again by the pharmacy when you order.</Text>
       </View>
+      <DeliveryLocationPicker
+        visible={mapOpen}
+        initial={spot}
+        onClose={() => setMapOpen(false)}
+        onPick={(p) => {
+          setMapOpen(false);
+          setSpot({ lat: p.lat, lng: p.lng });
+          // fill the address from the map if the customer hasn't written one
+          if (p.address && address.trim().length < 5) setAddress(p.address);
+        }}
+      />
     </KeyboardAwareScrollView>
   );
 }
@@ -276,6 +361,10 @@ const styles = StyleSheet.create({
   wayOn: { borderColor: COLORS.primary, backgroundColor: COLORS.primarySoft },
   wayTitle: { fontSize: 13.5, fontWeight: '800', color: COLORS.dark, marginTop: 4 },
   waySub: { fontSize: 11.5, color: COLORS.slate500 },
+  mapBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14, padding: 12, borderRadius: 16, borderWidth: 1.5, borderColor: COLORS.slate200, borderStyle: 'dashed' },
+  mapBtnOn: { borderStyle: 'solid', borderColor: COLORS.primary, backgroundColor: COLORS.primarySoft },
+  mapBtnTitle: { fontSize: 13.5, fontWeight: '800', color: COLORS.dark },
+  mapBtnSub: { fontSize: 11.5, color: COLORS.slate500, marginTop: 1 },
   pickupBox: { flexDirection: 'row', gap: 8, marginTop: 14, padding: 12, borderRadius: 14, backgroundColor: COLORS.slate50 },
   pickupText: { flex: 1, fontSize: 12.5, color: COLORS.slate700, lineHeight: 18, fontWeight: '600' },
   rx: { flexDirection: 'row', alignItems: 'center', gap: 12 },
