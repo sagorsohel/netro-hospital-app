@@ -10,8 +10,10 @@ import { OrderItems, OrderStatusChip, OrderTracker, RequestedList } from '../../
 import { RxGallery } from '../../../components/rx-gallery';
 import { BillEditor, lineProblems, linesFromItems, linesToPayload } from '../../../components/bill-editor';
 import {
+  useAssignOrderRiderMutation,
   useClaimOnlineOrderMutation,
   useGetOnlineOrderQuery,
+  useGetOrderRidersQuery,
   useLogOnlineOrderCallMutation,
   useUpdateOnlineOrderItemsMutation,
   useUpdateOnlineOrderStatusMutation,
@@ -40,6 +42,9 @@ export default function PharmacyOnlineOrder() {
   const [claim, { isLoading: claiming }] = useClaimOnlineOrderMutation();
   const [saveItems, { isLoading: savingBill }] = useUpdateOnlineOrderItemsMutation();
   const [logCall, { isLoading: logging }] = useLogOnlineOrderCallMutation();
+  const [assignRider, { isLoading: assigning }] = useAssignOrderRiderMutation();
+  const canPickRider = Boolean(o && o.fulfillment === 'delivery' && ['confirmed', 'packed'].includes(o.status));
+  const { data: riders = [] } = useGetOrderRidersQuery(undefined, { skip: !canPickRider });
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
   const [msg, setMsg] = useState(null);
@@ -129,6 +134,15 @@ export default function PharmacyOnlineOrder() {
       say(true, res.message);
     } catch (e) {
       say(false, e?.message || 'কল সেভ হয়নি।');
+    }
+  };
+  const pickRider = async (riderId) => {
+    setMsg(null);
+    try {
+      const res = await assignRider({ id, riderId }).unwrap();
+      say(true, res?.message || (riderId ? 'রাইডার অ্যাসাইন হয়েছে।' : 'রাইডার সরানো হয়েছে।'));
+    } catch (e) {
+      say(false, e?.message || 'রাইডার অ্যাসাইন করা যায়নি।');
     }
   };
 
@@ -282,6 +296,67 @@ export default function PharmacyOnlineOrder() {
             )}
           </Card>
 
+          {/* ---- delivery rider assignment / status */}
+          {o.fulfillment === 'delivery' && ['confirmed', 'packed', 'out_for_delivery', 'completed'].includes(o.status) ? (
+            <Card style={{ marginTop: 14 }}>
+              <SectionTitle icon="bicycle" title="ডেলিভারি ম্যান (Rider)" tone={COLORS.secondary} />
+              {canPickRider ? (
+                riders.length ? (
+                  <View style={styles.riderList}>
+                    {riders.map((r) => {
+                      const on = o.riderId === r.id;
+                      return (
+                        <Pressable
+                          key={r.id}
+                          disabled={assigning}
+                          onPress={() => pickRider(on ? null : r.id)}
+                          style={[styles.riderChip, on && styles.riderChipOn, assigning && { opacity: 0.6 }]}
+                          accessibilityRole="button"
+                        >
+                          <Ionicons name={on ? 'checkmark-circle' : 'person-outline'} size={16} color={on ? COLORS.white : COLORS.secondary} />
+                          <View>
+                            <Text style={[styles.riderChipName, on && { color: COLORS.white }]}>{r.name}</Text>
+                            <Text style={[styles.riderChipSub, on && { color: 'rgba(255,255,255,0.85)' }]}>
+                              {r.phone}
+                              {r.activeOrders ? ` · ${r.activeOrders} active` : ''}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <Text style={styles.emptyBill}>কোনো অ্যাক্টিভ রাইডার নেই। ফার্মেসি প্যানেল থেকে রাইডার তৈরি করুন।</Text>
+                )
+              ) : o.riderName ? (
+                <View style={styles.riderAssigned}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.riderName}>{o.riderName}</Text>
+                    {o.riderPhone ? <Text style={styles.sub}>{o.riderPhone}</Text> : null}
+                    {o.cashStatus ? (
+                      <Text style={[styles.sub, { color: COLORS.primaryDeep, fontWeight: '700', marginTop: 2 }]}>
+                        Cash: {o.cashStatus.replace('_', ' ')}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {o.riderPhone ? (
+                    <Pressable onPress={() => Linking.openURL(`tel:${o.riderPhone}`)} style={styles.riderCallBtn} accessibilityRole="button">
+                      <Ionicons name="call" size={16} color={COLORS.white} />
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : (
+                <Text style={styles.emptyBill}>কোনো রাইডার অ্যাসাইন করা হয়নি।</Text>
+              )}
+              {o.completedByName ? (
+                <Text style={[styles.sub, { marginTop: 8 }]}>
+                  Completed by: <Text style={{ fontWeight: '800', color: COLORS.dark }}>{o.completedByName}</Text>
+                  {o.deliveredWithOtp ? ' · OTP verified' : ''}
+                </Text>
+              ) : null}
+            </Card>
+          ) : null}
+
           {msg ? (
             <View style={[styles.msg, { backgroundColor: msg.ok ? COLORS.primarySoft : COLORS.accentSoft }]}>
               <Text style={[styles.msgText, { color: msg.ok ? COLORS.primaryInk : '#9f1239' }]}>{msg.text}</Text>
@@ -328,6 +403,7 @@ export default function PharmacyOnlineOrder() {
               ) : null}
               {isRequest && o.status === 'priced' && !dirty ? (
                 <>
+                  <PrimaryButton title="অর্ডার কনফার্ম করুন" icon="checkmark-circle" onPress={() => go('confirmed')} loading={saving} />
                   <PrimaryButton title="কাস্টমারকে ফোন করুন" icon="call" tone={COLORS.secondary} onPress={callCustomer} />
                   <Pressable onPress={() => setCallSheet(true)} style={styles.outline} accessibilityRole="button">
                     <Text style={styles.outlineText}>কলের ফল লিখুন</Text>
@@ -438,4 +514,22 @@ const styles = StyleSheet.create({
   outcome: { width: '48%', flexGrow: 1, padding: 12, borderRadius: 16, borderWidth: 1.5, gap: 2 },
   outcomeLabel: { fontSize: 16, fontWeight: '900', marginTop: 4 },
   outcomeSub: { fontSize: 11.5, color: COLORS.slate500 },
+  riderList: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+  riderChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#bfdbfe',
+    backgroundColor: '#eff6ff',
+  },
+  riderChipOn: { backgroundColor: COLORS.secondary, borderColor: COLORS.secondary },
+  riderChipName: { fontSize: 13, fontWeight: '800', color: COLORS.dark },
+  riderChipSub: { fontSize: 11, color: COLORS.slate500 },
+  riderAssigned: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, backgroundColor: COLORS.slate50 },
+  riderName: { fontSize: 15, fontWeight: '900', color: COLORS.dark },
+  riderCallBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: COLORS.secondary, alignItems: 'center', justifyContent: 'center' },
 });

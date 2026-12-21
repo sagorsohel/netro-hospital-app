@@ -44,7 +44,11 @@ export const roleLabel = (r) => ROLE_LABELS[r] || (r ? r[0].toUpperCase() + r.sl
 export const userPermissions = (user) => {
   if (!user) return [];
   if (user.role === 'owner' || user.role === 'manager') return ALL_PHARMACY_PERMISSIONS;
-  if (Array.isArray(user.permissions)) return user.permissions.filter((k) => ALL_PHARMACY_PERMISSIONS.includes(k));
+  // all pharmacy roles can fulfill online orders through the app
+  if (Array.isArray(user.permissions)) {
+    const clean = user.permissions.filter((k) => ALL_PHARMACY_PERMISSIONS.includes(k));
+    return clean.includes('online_orders') ? clean : [...clean, 'online_orders'];
+  }
   return ALL_PHARMACY_PERMISSIONS;
 };
 

@@ -195,6 +195,16 @@ export const pharmacyApi = baseApi.injectEndpoints({
       query: (q) => ({ url: '/online-orders/medicine-search', params: { q } }),
       transformResponse: (res) => res.data || [],
     }),
+    // active delivery riders of this pharmacy (for assigning an order in the app)
+    getOrderRiders: builder.query({
+      query: () => ({ url: '/online-orders/riders', params: { active: 1 } }),
+      transformResponse: (res) => res.data || [],
+      providesTags: ['PhOrders'],
+    }),
+    assignOrderRider: builder.mutation({
+      query: ({ id, riderId }) => ({ url: `/online-orders/${id}/rider`, method: 'PUT', body: { riderId } }),
+      invalidatesTags: ['PhOrders'],
+    }),
   }),
   overrideExisting: true,
 });
@@ -228,4 +238,6 @@ export const {
   useUpdateOnlineOrderItemsMutation,
   useLogOnlineOrderCallMutation,
   useLazySearchOrderMedicinesQuery,
+  useGetOrderRidersQuery,
+  useAssignOrderRiderMutation,
 } = pharmacyApi;
