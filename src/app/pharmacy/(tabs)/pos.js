@@ -607,8 +607,8 @@ export default function PharmacyPOS() {
                 {billDiscCut ? `Limited to ${taka(maxBillDisc, 2)} (medicine discount limits)` : `Max bill discount ${taka(maxBillDisc, 2)}`}
               </Text>
             ) : null}
-            {totalDisc > 0 && (
-              <Field icon="create-outline" placeholder="Why the discount? (e.g. regular patient)" value={discNote} onChangeText={setDiscNote} maxLength={300} style={{ marginTop: 10 }} />
+            {(totalDisc > 0 || num(discVal) > 0) && (
+              <Field icon="create-outline" placeholder="Note for discount (e.g. regular patient)" value={discNote} onChangeText={setDiscNote} maxLength={300} style={{ marginTop: 10 }} />
             )}
 
             <Text style={[styles.formLabel, { marginTop: 14, marginBottom: 6 }]}>Pay by</Text>
