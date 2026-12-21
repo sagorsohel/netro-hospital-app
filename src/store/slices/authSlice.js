@@ -5,6 +5,7 @@ import { createSlice } from '@reduxjs/toolkit';
  *  - kind 'shareholder': hospital shareholder (email login)
  *  - kind 'pharmacy':    pharmacy owner / manager / staff (phone login), with their pharmacy
  *  - kind 'customer':    app member (phone login), membership given by a pharmacy
+ *  - kind 'rider':       delivery rider (phone + password login made by the pharmacy)
  * status: 'restoring' (reading the saved login on app start) -> 'ready'
  */
 const initialState = {
@@ -53,5 +54,6 @@ export const selectIsLoggedIn = (state) => Boolean(state.auth.token && state.aut
 export const selectIsShareholder = (state) => selectIsLoggedIn(state) && state.auth.kind === 'shareholder';
 export const selectIsPharmacy = (state) => selectIsLoggedIn(state) && state.auth.kind === 'pharmacy';
 export const selectIsCustomer = (state) => selectIsLoggedIn(state) && state.auth.kind === 'customer';
+export const selectIsRider = (state) => selectIsLoggedIn(state) && state.auth.kind === 'rider';
 
 export default authSlice.reducer;

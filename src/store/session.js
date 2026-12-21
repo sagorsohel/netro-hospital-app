@@ -8,6 +8,7 @@ const isValid = (s) => {
   if (!s?.token || !s?.user) return false;
   if (s.kind === 'pharmacy') return Boolean(s.pharmacy?.id);
   if (s.kind === 'customer') return s.user.role === 'customer';
+  if (s.kind === 'rider') return s.user.role === 'rider';
   // shareholder logins saved before pharmacy login existed have no `kind`
   return s.user.role === 'shareholder';
 };

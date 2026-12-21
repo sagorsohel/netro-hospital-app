@@ -17,6 +17,7 @@ import { CurvedHeader } from '../components/curves';
 import { useLoginMutation } from '../store/api/shareholderApi';
 import { usePharmacyLoginMutation } from '../store/api/pharmacyApi';
 import { useCustomerLoginMutation } from '../store/api/customerApi';
+import { useRiderLoginMutation } from '../store/api/riderApi';
 import { saveLogin } from '../store/session';
 import { COLORS, RADIUS, SHADOW } from '../constants/theme';
 
@@ -27,7 +28,8 @@ export default function LoginScreen() {
   const [login, { isLoading: shLoading }] = useLoginMutation();
   const [pharmacyLogin, { isLoading: phLoading }] = usePharmacyLoginMutation();
   const [customerLogin, { isLoading: cuLoading }] = useCustomerLoginMutation();
-  const isLoading = shLoading || phLoading || cuLoading;
+  const [riderLogin, { isLoading: rdLoading }] = useRiderLoginMutation();
+  const isLoading = shLoading || phLoading || cuLoading || rdLoading;
   const [email, setEmail] = useState('');
   const [pharmacyId, setPharmacyId] = useState('');
   const [needPharmacyId, setNeedPharmacyId] = useState(false);
@@ -85,6 +87,18 @@ export default function LoginScreen() {
             return;
           }
         }
+        // 3) not a customer either: try the delivery rider login with phone + password
+        try {
+          const res = await riderLogin({ phone: email, password }).unwrap();
+          await dispatch(saveLogin({ kind: 'rider', token: res.token, user: res.user }));
+          router.replace('/rider');
+          return;
+        } catch (re) {
+          if (re?.status === 403) {
+            setError(re.message);
+            return;
+          }
+        }
       }
       if (/pharmacy id/i.test(msg) && !needPharmacyId) {
         // an older server could not find the pharmacy by itself: ask for the ID once
@@ -126,8 +140,8 @@ export default function LoginScreen() {
               </View>
             </View>
             <Text style={styles.heroTitle}>Welcome back</Text>
-            <Text style={styles.heroSub}>Members, pharmacy team and shareholders</Text>
-            <Text style={styles.heroBangla}>মেম্বার, ফার্মেসি ও শেয়ারহোল্ডার লগইন</Text>
+            <Text style={styles.heroSub}>Members, pharmacy team, riders and shareholders</Text>
+            <Text style={styles.heroBangla}>মেম্বার, ফার্মেসি, রাইডার ও শেয়ারহোল্ডার লগইন</Text>
           </View>
         </CurvedHeader>
 

@@ -19,7 +19,7 @@ const baseQuery = async (args, api, extra) => {
   const result = await rawBaseQuery(args, api, extra);
   if (result.error) {
     const { status, data } = result.error;
-    const isLoginCall = typeof args === 'object' && /auth\/(login|set-password|status|register)/.test(String(args.url));
+    const isLoginCall = typeof args === 'object' && /(auth|rider-auth)\/(login|set-password|status|register)/.test(String(args.url));
     if (status === 401 && !isLoginCall) {
       await storage.remove(SESSION_KEY);
       api.dispatch(loggedOut());
@@ -36,6 +36,6 @@ const baseQuery = async (args, api, extra) => {
 export const baseApi = createApi({
   reducerPath: 'api',
   baseQuery,
-  tagTypes: ['Me', 'Shareholder', 'Hospital', 'PhMe', 'PhStock', 'PhSales', 'PhCustomers', 'PhSettings', 'PhOrders', 'CuMe', 'CuShop', 'CuOrders', 'CuReminders'],
+  tagTypes: ['Me', 'Shareholder', 'Hospital', 'PhMe', 'PhStock', 'PhSales', 'PhCustomers', 'PhSettings', 'PhOrders', 'CuMe', 'CuShop', 'CuOrders', 'CuReminders', 'RiderOrders', 'RiderCash'],
   endpoints: () => ({}),
 });

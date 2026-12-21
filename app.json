@@ -62,7 +62,8 @@
           "color": "#008A3D",
           "defaultChannel": "orders",
           "sounds": [
-            "./assets/sounds/new_order.wav"
+            "./assets/sounds/new_order.wav",
+            "./assets/sounds/order_update.wav"
           ]
         }
       ],

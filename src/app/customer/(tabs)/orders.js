@@ -6,7 +6,7 @@ import { useFocusEffect } from 'expo-router';
 import { PharmacyHeader, PrimaryButton } from '../../../components/pharmacy-ui';
 import { ErrorState, LoadingState } from '../../../components/ui';
 import { OrderStatusChip } from '../../../components/order-ui';
-import { useGetMyOrdersQuery } from '../../../store/api/customerApi';
+import { useApproveMyOrderMutation, useGetMyOrdersQuery } from '../../../store/api/customerApi';
 import { orderSummaryText, orderTime, timeLeft } from '../../../lib/pharmacy';
 import { taka } from '../../../lib/format';
 import { COLORS, RADIUS, SHADOW } from '../../../constants/theme';
@@ -15,13 +15,33 @@ import { COLORS, RADIUS, SHADOW } from '../../../constants/theme';
 export default function OrdersScreen() {
   const router = useRouter();
   const [tab, setTab] = useState('active');
-  const { data, isLoading, isFetching, error, refetch } = useGetMyOrdersQuery({ status: tab }, { pollingInterval: tab === 'active' ? 30000 : 0 });
+  const { data, isLoading, isFetching, error, refetch } = useGetMyOrdersQuery(
+    { status: tab },
+    { pollingInterval: tab === 'active' ? 5000 : 0, refetchOnFocus: true }
+  );
+  const [approve] = useApproveMyOrderMutation();
+  const [busyId, setBusyId] = useState(null);
+  const [msg, setMsg] = useState(null);
   useFocusEffect(
     React.useCallback(() => {
       refetch();
     }, [refetch])
   );
   const list = data?.data || [];
+
+  const confirmFromList = async (o) => {
+    setMsg(null);
+    setBusyId(o.id);
+    try {
+      await approve(o.id).unwrap();
+      setMsg({ ok: true, text: `#${o.orderNo} কনফার্ম হয়েছে! ফার্মেসি ওষুধ গুছিয়ে দিচ্ছে।` });
+    } catch (e) {
+      setMsg({ ok: false, text: e?.message || 'কনফার্ম করা যায়নি। আবার চেষ্টা করুন।' });
+      refetch();
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -47,13 +67,18 @@ export default function OrdersScreen() {
                 })}
               </View>
             </PharmacyHeader>
+            {msg ? (
+              <View style={[styles.msg, { backgroundColor: msg.ok ? COLORS.primarySoft : COLORS.accentSoft }]}>
+                <Text style={[styles.msgText, { color: msg.ok ? COLORS.primaryInk : '#9f1239' }]}>{msg.text}</Text>
+              </View>
+            ) : null}
           </View>
         }
         renderItem={({ item: o }) => {
           return (
             <Pressable
               onPress={() => router.push({ pathname: '/customer/order/[id]', params: { id: o.id } })}
-              style={({ pressed }) => [styles.card, SHADOW.card, pressed && { transform: [{ scale: 0.99 }] }]}
+              style={({ pressed }) => [styles.card, SHADOW.card, o.status === 'priced' && styles.cardPriced, pressed && { transform: [{ scale: 0.99 }] }]}
               accessibilityRole="button"
             >
               <View style={styles.cardTop}>
@@ -67,11 +92,35 @@ export default function OrdersScreen() {
                 {orderSummaryText(o)}
               </Text>
               {o.status === 'priced' ? (
-                <View style={styles.priced}>
-                  <Ionicons name="pricetag" size={13} color="#92400e" />
-                  <Text style={styles.pricedText}>
-                    দাম এসেছে — কনফার্ম করুন{timeLeft(o.expiresAt) ? ` · ${timeLeft(o.expiresAt)} বাকি` : ''}
-                  </Text>
+                <View style={styles.pricedBox}>
+                  <View style={styles.priced}>
+                    <Ionicons name="pricetag" size={13} color="#92400e" />
+                    <Text style={styles.pricedText}>
+                      দাম এসেছে · {taka(o.total, 0)}
+                      {timeLeft(o.expiresAt) ? ` · ${timeLeft(o.expiresAt)} বাকি` : ''}
+                    </Text>
+                  </View>
+                  <View style={styles.confirmRow}>
+                    <Pressable
+                      onPress={(e) => {
+                        e.stopPropagation?.();
+                        confirmFromList(o);
+                      }}
+                      disabled={busyId === o.id}
+                      style={[styles.confirmBtn, busyId === o.id && { opacity: 0.6 }]}
+                      accessibilityRole="button"
+                    >
+                      <Ionicons name="checkmark-circle" size={16} color={COLORS.white} />
+                      <Text style={styles.confirmBtnText}>{busyId === o.id ? 'কনফার্ম হচ্ছে…' : `দাম ঠিক আছে · কনফার্ম`}</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => router.push({ pathname: '/customer/order/[id]', params: { id: o.id } })}
+                      style={styles.billBtn}
+                      accessibilityRole="button"
+                    >
+                      <Text style={styles.billBtnText}>বিল দেখুন</Text>
+                    </Pressable>
+                  </View>
                 </View>
               ) : null}
               <View style={styles.cardBottom}>
@@ -115,6 +164,15 @@ const styles = StyleSheet.create({
   tabText: { fontSize: 13.5, fontWeight: '800', color: 'rgba(255,255,255,0.85)' },
   tabTextOn: { color: COLORS.primaryDeep },
   card: { marginHorizontal: 18, marginTop: 12, padding: 14, borderRadius: RADIUS.lg, backgroundColor: COLORS.white },
+  cardPriced: { borderWidth: 1.5, borderColor: COLORS.amber },
+  msg: { marginHorizontal: 18, marginTop: 12, padding: 12, borderRadius: RADIUS.md },
+  msgText: { fontSize: 13, fontWeight: '700' },
+  pricedBox: { marginTop: 10, gap: 8 },
+  confirmRow: { flexDirection: 'row', gap: 8 },
+  confirmBtn: { flex: 1, height: 40, borderRadius: 20, backgroundColor: COLORS.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  confirmBtnText: { color: COLORS.white, fontSize: 12.5, fontWeight: '800' },
+  billBtn: { height: 40, paddingHorizontal: 14, borderRadius: 20, backgroundColor: COLORS.slate100, alignItems: 'center', justifyContent: 'center' },
+  billBtnText: { color: COLORS.slate700, fontSize: 12.5, fontWeight: '800' },
   cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   no: { fontSize: 15, fontWeight: '900', color: COLORS.dark },
   when: { fontSize: 11.5, color: COLORS.slate500, marginTop: 2 },

@@ -38,7 +38,7 @@ export async function getPushToken() {
         lightColor: '#008A3D',
         sound: 'default',
       });
-      // pharmacy staff: a new app order rings with its own sound (assets/sounds/new_order.wav).
+      // pharmacy staff & riders: a new app order rings with its own sound (assets/sounds/new_order.wav).
       // Android can't change a channel's sound later, so this is a separate channel.
       await Notifications.setNotificationChannelAsync('new-orders', {
         name: 'New app orders',
@@ -47,6 +47,17 @@ export async function getPushToken() {
         vibrationPattern: [0, 400, 200, 400, 200, 400],
         lightColor: '#008A3D',
         sound: 'new_order.wav',
+        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+        bypassDnd: false,
+      });
+      // customer: price sent, confirmed, on the way, delivered (assets/sounds/order_update.wav)
+      await Notifications.setNotificationChannelAsync('order-updates', {
+        name: 'Order updates',
+        description: 'Rings when the pharmacy sets a price or updates your order',
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 300, 150, 300],
+        lightColor: '#008A3D',
+        sound: 'order_update.wav',
         lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         bypassDnd: false,
       });

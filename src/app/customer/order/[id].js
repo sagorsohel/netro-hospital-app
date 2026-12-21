@@ -21,8 +21,12 @@ export default function CustomerOrder() {
   const { id, placed } = useLocalSearchParams();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  // the photo links last ~15 minutes: refetching every 20 s keeps them fresh too
-  const { data: o, isLoading, isFetching, error, refetch } = useGetMyOrderQuery(id, { pollingInterval: 20000, refetchOnFocus: true });
+  // poll fast (3s) while waiting for the pharmacy to send the price, then every 15s (also keeps signed photo links fresh)
+  const [pollMs, setPollMs] = useState(3000);
+  const { data: o, isLoading, isFetching, error, refetch } = useGetMyOrderQuery(id, { pollingInterval: pollMs, refetchOnFocus: true });
+  useEffect(() => {
+    setPollMs(o?.status === 'pending' ? 3000 : 15000);
+  }, [o?.status]);
   const [cancel, { isLoading: cancelling }] = useCancelMyOrderMutation();
   const [approve, { isLoading: approving }] = useApproveMyOrderMutation();
   const [asking, setAsking] = useState(false);
@@ -134,6 +138,20 @@ export default function CustomerOrder() {
             </View>
           ) : null}
 
+          {/* ---- 6-digit delivery code (for rider verification at the door) */}
+          {o.fulfillment !== 'pickup' && o.deliveryOtp && ['confirmed', 'packed', 'out_for_delivery'].includes(o.status) ? (
+            <View style={styles.otpCard}>
+              <View style={styles.otpIcon}>
+                <Ionicons name="shield-checkmark" size={24} color={COLORS.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.otpLabel}>ডেলিভারি কোড (Delivery OTP)</Text>
+                <Text style={styles.otpCode} selectable>{o.deliveryOtp}</Text>
+                <Text style={styles.otpHint}>ওষুধ হাতে পেয়ে রাইডারকে এই ৬ ডিজিট কোডটি দিন। আগে কাউকে দেবেন না।</Text>
+              </View>
+            </View>
+          ) : null}
+
           {/* ---- the bill */}
           {billed ? (
             <Card style={[{ marginTop: 14 }, o.status === 'priced' && styles.billCard]}>
@@ -228,6 +246,21 @@ const styles = StyleSheet.create({
   heroIcon: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center' },
   heroTitle: { fontSize: 19, fontWeight: '900' },
   heroBn: { fontSize: 12.5, color: COLORS.slate600, marginTop: 2, lineHeight: 18 },
+  otpCard: {
+    marginTop: 14,
+    padding: 16,
+    borderRadius: RADIUS.lg,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  otpIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: COLORS.white, alignItems: 'center', justifyContent: 'center' },
+  otpLabel: { fontSize: 12, fontWeight: '800', color: COLORS.primaryInk },
+  otpCode: { fontSize: 28, fontWeight: '900', color: COLORS.primaryInk, letterSpacing: 6, marginTop: 2 },
+  otpHint: { fontSize: 11.5, color: COLORS.slate700, marginTop: 4, lineHeight: 16 },
   billCard: { borderWidth: 2, borderColor: COLORS.amber },
   msg: { marginTop: 14, padding: 12, borderRadius: RADIUS.md },
   msgText: { fontSize: 13, fontWeight: '700', lineHeight: 19 },
