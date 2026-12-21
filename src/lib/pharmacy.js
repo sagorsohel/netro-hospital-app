@@ -75,6 +75,7 @@ export const expiryInfo = (date) => {
 /** Online order steps (same as the backend) */
 export const ORDER_STATUS = {
   pending: { label: 'Order placed', bn: 'অর্ডার করা হয়েছে', icon: 'time', tone: '#0E7490', soft: '#E0F2FE' },
+  priced: { label: 'Price set', bn: 'দাম ঠিক হয়েছে', icon: 'pricetag', tone: '#B45309', soft: '#FEF3C7' },
   confirmed: { label: 'Confirmed', bn: 'নিশ্চিত হয়েছে', icon: 'checkmark-done', tone: '#085CA8', soft: '#E4EEF8' },
   packed: { label: 'Packed', bn: 'প্যাক করা হয়েছে', icon: 'cube', tone: '#7C3AED', soft: '#EDE9FE' },
   out_for_delivery: { label: 'Out for delivery', bn: 'ডেলিভারিতে আছে', icon: 'bicycle', tone: '#D97706', soft: '#FEF3C7' },
@@ -82,8 +83,18 @@ export const ORDER_STATUS = {
   completed: { label: 'Delivered', bn: 'পৌঁছে গেছে', icon: 'checkmark-circle', tone: '#008A3D', soft: '#E3F4EA' },
   cancelled: { label: 'Cancelled', bn: 'বাতিল', icon: 'close-circle', tone: '#64748b', soft: '#f1f5f9' },
 };
-export const orderSteps = (fulfillment) => ['pending', 'confirmed', 'packed', fulfillment === 'pickup' ? 'ready_for_pickup' : 'out_for_delivery', 'completed'];
+/** steps of an order; prescription orders (orderType 'request') have a 'priced' step before confirm */
+export const orderSteps = (fulfillment, orderType) => [
+  'pending',
+  ...(orderType === 'request' ? ['priced'] : []),
+  'confirmed',
+  'packed',
+  fulfillment === 'pickup' ? 'ready_for_pickup' : 'out_for_delivery',
+  'completed',
+];
 export const ORDER_ACTION_LABEL = {
+  priced: 'Send price · দাম পাঠান',
+  pending: 'Change the bill · বিল বদলান',
   confirmed: 'Confirm order',
   packed: 'Mark packed',
   out_for_delivery: 'Send for delivery',
@@ -101,4 +112,36 @@ export const orderTime = (v) => {
   const ap = h >= 12 ? 'PM' : 'AM';
   h = h % 12 || 12;
   return `${String(d.getDate()).padStart(2, '0')} ${M[d.getMonth()]}, ${h}:${String(d.getMinutes()).padStart(2, '0')} ${ap}`;
+};
+
+/** medicine units the customer can choose when typing a medicine name */
+export const RX_UNITS = [
+  { key: 'piece', label: 'পিস' },
+  { key: 'strip', label: 'পাতা' },
+  { key: 'box', label: 'বক্স' },
+];
+export const rxUnitLabel = (u) => RX_UNITS.find((x) => x.key === u)?.label || u || '';
+
+/** time left before a prescription order is cancelled on its own: '1 দিন 3 ঘণ্টা' / '45 মিনিট' (null when passed) */
+export const timeLeft = (expiresAt, now = Date.now()) => {
+  if (!expiresAt) return null;
+  const ms = new Date(expiresAt).getTime() - now;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const m = Math.floor(ms / 60000);
+  const d = Math.floor(m / 1440);
+  const h = Math.floor((m % 1440) / 60);
+  if (d) return `${d} দিন ${h} ঘণ্টা`;
+  if (h) return `${h} ঘণ্টা ${m % 60} মিনিট`;
+  return `${m} মিনিট`;
+};
+
+/** short text of what is in an order (bill lines, or what the customer sent) */
+export const orderSummaryText = (o) => {
+  const items = Array.isArray(o?.items) ? o.items.filter((i) => i.lineType !== 'unavailable') : [];
+  if (items.length) return items.map((i) => `${i.name} ×${i.quantity}`).join(', ');
+  const asked = Array.isArray(o?.requestedItems) ? o.requestedItems : [];
+  const parts = [];
+  if (o?.prescriptionCount) parts.push(`${o.prescriptionCount}টি প্রেসক্রিপশন ছবি`);
+  if (asked.length) parts.push(asked.map((r) => r.name).join(', '));
+  return parts.join(' · ');
 };

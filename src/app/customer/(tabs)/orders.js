@@ -7,7 +7,7 @@ import { PharmacyHeader, PrimaryButton } from '../../../components/pharmacy-ui';
 import { ErrorState, LoadingState } from '../../../components/ui';
 import { OrderStatusChip } from '../../../components/order-ui';
 import { useGetMyOrdersQuery } from '../../../store/api/customerApi';
-import { orderTime } from '../../../lib/pharmacy';
+import { orderSummaryText, orderTime, timeLeft } from '../../../lib/pharmacy';
 import { taka } from '../../../lib/format';
 import { COLORS, RADIUS, SHADOW } from '../../../constants/theme';
 
@@ -50,7 +50,6 @@ export default function OrdersScreen() {
           </View>
         }
         renderItem={({ item: o }) => {
-          const items = Array.isArray(o.items) ? o.items : [];
           return (
             <Pressable
               onPress={() => router.push({ pathname: '/customer/order/[id]', params: { id: o.id } })}
@@ -65,14 +64,22 @@ export default function OrdersScreen() {
                 <OrderStatusChip status={o.status} />
               </View>
               <Text style={styles.items} numberOfLines={2}>
-                {items.map((i) => `${i.name} ×${i.quantity}`).join(', ')}
+                {orderSummaryText(o)}
               </Text>
+              {o.status === 'priced' ? (
+                <View style={styles.priced}>
+                  <Ionicons name="pricetag" size={13} color="#92400e" />
+                  <Text style={styles.pricedText}>
+                    দাম এসেছে — কনফার্ম করুন{timeLeft(o.expiresAt) ? ` · ${timeLeft(o.expiresAt)} বাকি` : ''}
+                  </Text>
+                </View>
+              ) : null}
               <View style={styles.cardBottom}>
                 <View style={styles.way}>
                   <Ionicons name={o.fulfillment === 'pickup' ? 'storefront-outline' : 'bicycle-outline'} size={14} color={COLORS.slate500} />
                   <Text style={styles.wayText}>{o.fulfillment === 'pickup' ? 'Pickup' : 'Home delivery'}</Text>
                 </View>
-                <Text style={styles.total}>{taka(o.total, 2)}</Text>
+                <Text style={styles.total}>{o.orderType === 'request' && o.status === 'pending' ? 'দাম আসছে' : taka(o.total, 2)}</Text>
                 <Ionicons name="chevron-forward" size={16} color={COLORS.slate400} />
               </View>
             </Pressable>
@@ -89,8 +96,8 @@ export default function OrdersScreen() {
             <View style={styles.empty}>
               <Ionicons name="receipt-outline" size={34} color={COLORS.slate300} />
               <Text style={styles.emptyTitle}>{tab === 'active' ? 'No running orders' : 'No old orders yet'}</Text>
-              <Text style={styles.emptyText}>Order medicine from the shop and follow it here.</Text>
-              <PrimaryButton title="Go to shop" icon="storefront" onPress={() => router.navigate('/customer')} style={{ alignSelf: 'stretch', marginTop: 14 }} />
+              <Text style={styles.emptyText}>প্রেসক্রিপশনের ছবি বা ওষুধের নাম দিয়ে অর্ডার করুন, এখানে খবর পাবেন।</Text>
+              <PrimaryButton title="অর্ডার করুন" icon="document-text" onPress={() => router.navigate('/customer')} style={{ alignSelf: 'stretch', marginTop: 14 }} />
             </View>
           )
         }
@@ -116,6 +123,8 @@ const styles = StyleSheet.create({
   way: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 },
   wayText: { fontSize: 12, color: COLORS.slate500, fontWeight: '600' },
   total: { fontSize: 15, fontWeight: '900', color: COLORS.primaryDeep },
+  priced: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: COLORS.amberSoft, alignSelf: 'flex-start' },
+  pricedText: { fontSize: 12, fontWeight: '800', color: '#92400e' },
   empty: { alignItems: 'center', paddingVertical: 40, paddingHorizontal: 34, gap: 6 },
   emptyTitle: { fontSize: 16, fontWeight: '900', color: COLORS.dark },
   emptyText: { fontSize: 12.5, color: COLORS.slate500, textAlign: 'center' },

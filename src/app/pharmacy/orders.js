@@ -6,7 +6,7 @@ import { useRouter } from 'expo-router';
 import { ChipRow, SearchBox, ErrorState, LoadingState } from '../../components/ui';
 import { OrderStatusChip } from '../../components/order-ui';
 import { useGetOnlineOrdersQuery } from '../../store/api/pharmacyApi';
-import { orderTime } from '../../lib/pharmacy';
+import { orderSummaryText, orderTime, timeLeft } from '../../lib/pharmacy';
 import { taka } from '../../lib/format';
 import { COLORS, RADIUS, SHADOW } from '../../constants/theme';
 
@@ -49,9 +49,10 @@ export default function OnlineOrders() {
             onChange={setStatus}
             tone={status === 'pending' ? COLORS.accent : COLORS.primary}
             options={[
-              { key: 'pending', label: 'New', count: c.pending || 0 },
+              { key: 'pending', label: 'রিভিউ বাকি', count: c.pending || 0 },
+              { key: 'priced', label: 'দাম পাঠানো', count: c.priced || 0 },
               { key: 'active', label: 'All open', count: c.active || 0 },
-              { key: 'confirmed', label: 'Confirmed', count: c.confirmed || 0 },
+              { key: 'confirmed', label: 'কনফার্ম', count: c.confirmed || 0 },
               { key: 'packed', label: 'Packed', count: c.packed || 0 },
               { key: 'out_for_delivery', label: 'On the way', count: c.out_for_delivery || 0 },
               { key: 'ready_for_pickup', label: 'Pickup', count: c.ready_for_pickup || 0 },
@@ -80,7 +81,6 @@ export default function OnlineOrders() {
             </View>
           }
           renderItem={({ item: o }) => {
-            const items = Array.isArray(o.items) ? o.items : [];
             return (
               <Pressable
                 onPress={() => router.push({ pathname: '/pharmacy/order/[id]', params: { id: o.id } })}
@@ -97,15 +97,37 @@ export default function OnlineOrders() {
                   <OrderStatusChip status={o.status} />
                 </View>
                 <Text style={styles.items} numberOfLines={1}>
-                  {items.map((i) => `${i.name} ×${i.quantity}`).join(', ')}
+                  {orderSummaryText(o)}
                 </Text>
+                {o.orderType === 'request' && ['pending', 'priced'].includes(o.status) ? (
+                  <View style={styles.flags}>
+                    {o.reviewing ? (
+                      <View style={[styles.flag, { backgroundColor: COLORS.amberSoft }]}>
+                        <Ionicons name="eye" size={12} color="#92400e" />
+                        <Text style={[styles.flagText, { color: '#92400e' }]}>{o.reviewing.name} দেখছেন</Text>
+                      </View>
+                    ) : null}
+                    {timeLeft(o.expiresAt) ? (
+                      <View style={styles.flag}>
+                        <Ionicons name="hourglass-outline" size={12} color={COLORS.slate600} />
+                        <Text style={styles.flagText}>{timeLeft(o.expiresAt)}</Text>
+                      </View>
+                    ) : null}
+                    {o.callAttempts ? (
+                      <View style={styles.flag}>
+                        <Ionicons name="call-outline" size={12} color={COLORS.slate600} />
+                        <Text style={styles.flagText}>{o.callAttempts} কল</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
                 <View style={styles.row}>
                   <Ionicons name={o.fulfillment === 'pickup' ? 'storefront-outline' : 'bicycle-outline'} size={14} color={COLORS.slate500} />
                   <Text style={[styles.meta, { flex: 1 }]}>
                     {o.fulfillment === 'pickup' ? 'Pickup' : 'Delivery'}
-                    {o.prescriptionUrl ? ' · Prescription' : ''}
+                    {o.prescriptionUrl || o.prescriptionCount ? ' · Prescription' : ''}
                   </Text>
-                  <Text style={styles.total}>{taka(o.total, 2)}</Text>
+                  <Text style={styles.total}>{o.orderType === 'request' && o.status === 'pending' && !Number(o.subtotal) ? 'দাম বাকি' : taka(o.total, 2)}</Text>
                 </View>
               </Pressable>
             );
@@ -129,6 +151,9 @@ const styles = StyleSheet.create({
   name: { fontSize: 15, fontWeight: '900', color: COLORS.dark },
   meta: { fontSize: 11.5, color: COLORS.slate500 },
   items: { fontSize: 12.5, color: COLORS.slate600 },
+  flags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  flag: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: COLORS.slate100 },
+  flagText: { fontSize: 11, fontWeight: '800', color: COLORS.slate600 },
   total: { fontSize: 15, fontWeight: '900', color: COLORS.primaryDeep },
   empty: { alignItems: 'center', paddingVertical: 50, gap: 8 },
   emptyText: { fontSize: 13, color: COLORS.slate500 },

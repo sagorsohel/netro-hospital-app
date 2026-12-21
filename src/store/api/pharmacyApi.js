@@ -89,7 +89,7 @@ export const pharmacyApi = baseApi.injectEndpoints({
       transformResponse: (res) => res.data?.sku || '',
       keepUnusedDataFor: 0,
     }),
-    // product photo / documents -> Cloudinary link
+    // product photo / documents -> public storage link (R2)
     uploadPharmacyFile: builder.mutation({
       query: ({ file, kind }) => {
         const body = new FormData();
@@ -171,6 +171,30 @@ export const pharmacyApi = baseApi.injectEndpoints({
       query: ({ id, status, reason }) => ({ url: `/online-orders/${id}/status`, method: 'PATCH', body: { status, reason } }),
       invalidatesTags: ['PhOrders', 'PhStock', 'PhSales'],
     }),
+    // prescription orders: "I'm working on it" (10 min; 409 when someone else has it, force takes over)
+    claimOnlineOrder: builder.mutation({
+      query: ({ id, force }) => ({ url: `/online-orders/${id}/claim`, method: 'POST', body: { force: Boolean(force) } }),
+      invalidatesTags: ['PhOrders'],
+    }),
+    releaseOnlineOrderClaim: builder.mutation({
+      query: (id) => ({ url: `/online-orders/${id}/claim`, method: 'DELETE' }),
+      invalidatesTags: ['PhOrders'],
+    }),
+    // the bill: lines [{ medicineId, unitType, quantity } | { custom, name, quantity, unitLabel, unitPrice, costPrice } | { unavailable, name, quantity, note }]
+    updateOnlineOrderItems: builder.mutation({
+      query: ({ id, lines, force }) => ({ url: `/online-orders/${id}/items`, method: 'PUT', body: { lines, force } }),
+      invalidatesTags: ['PhOrders'],
+    }),
+    // a phone call to the customer: outcome confirmed | no_answer | call_later | rejected
+    logOnlineOrderCall: builder.mutation({
+      query: ({ id, outcome, note }) => ({ url: `/online-orders/${id}/call`, method: 'POST', body: { outcome, note } }),
+      invalidatesTags: ['PhOrders', 'PhStock'],
+    }),
+    // in-stock medicines with prices, for the bill
+    searchOrderMedicines: builder.query({
+      query: (q) => ({ url: '/online-orders/medicine-search', params: { q } }),
+      transformResponse: (res) => res.data || [],
+    }),
   }),
   overrideExisting: true,
 });
@@ -199,4 +223,9 @@ export const {
   useGetOnlineOrdersQuery,
   useGetOnlineOrderQuery,
   useUpdateOnlineOrderStatusMutation,
+  useClaimOnlineOrderMutation,
+  useReleaseOnlineOrderClaimMutation,
+  useUpdateOnlineOrderItemsMutation,
+  useLogOnlineOrderCallMutation,
+  useLazySearchOrderMedicinesQuery,
 } = pharmacyApi;

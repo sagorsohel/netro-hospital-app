@@ -8,7 +8,7 @@ import { COLORS } from '../../constants/theme';
 import { useMedicineAlarms } from '../../lib/use-medicine-alarms';
 import { MedicineAlarm } from '../../components/medicine-alarm';
 
-/** Customer app: Shop / Cart / Orders / Profile tabs, plus order tracking on top */
+/** Customer app: Order / Orders / Medicine / Profile tabs, plus order tracking on top */
 export default function CustomerLayout() {
   const dispatch = useDispatch();
   const { data } = useGetCustomerMeQuery(undefined, { refetchOnMountOrArgChange: 60, refetchOnFocus: true });

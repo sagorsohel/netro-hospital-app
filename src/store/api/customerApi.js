@@ -46,15 +46,6 @@ export const customerApi = baseApi.injectEndpoints({
       transformResponse: (res) => res.data,
       providesTags: ['CuShop'],
     }),
-    getShopCategories: builder.query({
-      query: () => '/shop/categories',
-      transformResponse: (res) => res.data,
-      providesTags: ['CuShop'],
-    }),
-    getShopMedicines: builder.query({
-      query: (params) => ({ url: '/shop/medicines', params: clean({ limit: 30, ...params }) }),
-      providesTags: ['CuShop'],
-    }),
 
     // delivery: charge for a map location -> { deliverable, charge, distanceKm, mode, message }
     getDeliveryQuote: builder.mutation({
@@ -72,6 +63,8 @@ export const customerApi = baseApi.injectEndpoints({
     }),
 
     // orders
+    // prescription / medicine-list order: { prescriptionFiles: [publicId], requestedItems: [{ name, quantity, unit }],
+    //   fulfillment, deliveryAddress?, lat?, lng?, note? }  (an old cart body gets 400 code APP_UPDATE_REQUIRED)
     placeOrder: builder.mutation({
       query: (body) => ({ url: '/shop/orders', method: 'POST', body }),
       invalidatesTags: ['CuOrders', 'CuShop'],
@@ -85,6 +78,11 @@ export const customerApi = baseApi.injectEndpoints({
       transformResponse: (res) => res.data,
       providesTags: (r, e, id) => [{ type: 'CuOrders', id }, 'CuOrders'],
     }),
+    // the customer agrees to the price the pharmacy set ("দাম ঠিক আছে") -> order confirmed
+    approveMyOrder: builder.mutation({
+      query: (id) => ({ url: `/shop/orders/${id}/approve`, method: 'POST' }),
+      invalidatesTags: ['CuOrders'],
+    }),
     cancelMyOrder: builder.mutation({
       query: ({ id, reason }) => ({ url: `/shop/orders/${id}/cancel`, method: 'POST', body: { reason } }),
       invalidatesTags: ['CuOrders'],
@@ -95,7 +93,8 @@ export const customerApi = baseApi.injectEndpoints({
       transformResponse: (res) => res.data,
       providesTags: ['CuReminders'],
     }),
-    // prescription photo / PDF -> { url }
+    // prescription photo / PDF (private) -> { publicId, kind, previewUrl }
+    // (the order screen uploads with lib/prescription-upload.js to show progress; this one is kept for simple use)
     uploadPrescription: builder.mutation({
       // asset from expo-image-picker / expo-document-picker
       query: (a) => {
@@ -117,11 +116,10 @@ export const {
   useUpdateCustomerMeMutation,
   useCustomerChangePasswordMutation,
   useGetShopInfoQuery,
-  useGetShopCategoriesQuery,
-  useGetShopMedicinesQuery,
   usePlaceOrderMutation,
   useGetMyOrdersQuery,
   useGetMyOrderQuery,
+  useApproveMyOrderMutation,
   useCancelMyOrderMutation,
   useUploadPrescriptionMutation,
   useGetMyRemindersQuery,

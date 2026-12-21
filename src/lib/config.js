@@ -9,7 +9,7 @@ const LIVE_API_URL = 'https://backend.netropharmacy.com/api/v1';
 
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL || LIVE_API_URL).replace(/\/+$/, '');
 
-/** Full address for an uploaded file: Cloudinary/data URLs as they are, "/uploads/x.jpg" on the backend server */
+/** Full address for an uploaded file: storage (R2 / Cloudinary) and data URLs as they are, "/uploads/x.jpg" on the backend server */
 export const fileUrl = (u) => {
   if (!u || typeof u !== 'string') return null;
   if (/^(https?:|data:|file:|blob:)/i.test(u)) return u;

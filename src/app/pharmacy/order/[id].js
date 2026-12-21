@@ -1,53 +1,141 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Image, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSelector } from 'react-redux';
 import { Card, ErrorState, LoadingState, SectionTitle } from '../../../components/ui';
 import { PrimaryButton } from '../../../components/pharmacy-ui';
-import { OrderItems, OrderStatusChip, OrderTracker } from '../../../components/order-ui';
-import { useGetOnlineOrderQuery, useUpdateOnlineOrderStatusMutation } from '../../../store/api/pharmacyApi';
-import { ORDER_ACTION_LABEL, ORDER_STATUS, orderTime } from '../../../lib/pharmacy';
+import { OrderItems, OrderStatusChip, OrderTracker, RequestedList } from '../../../components/order-ui';
+import { RxGallery } from '../../../components/rx-gallery';
+import { BillEditor, lineProblems, linesFromItems, linesToPayload } from '../../../components/bill-editor';
+import {
+  useClaimOnlineOrderMutation,
+  useGetOnlineOrderQuery,
+  useLogOnlineOrderCallMutation,
+  useUpdateOnlineOrderItemsMutation,
+  useUpdateOnlineOrderStatusMutation,
+} from '../../../store/api/pharmacyApi';
+import { ORDER_ACTION_LABEL, ORDER_STATUS, orderTime, timeLeft } from '../../../lib/pharmacy';
 import { isPdf } from '../../../lib/config';
 import { taka } from '../../../lib/format';
 import { COLORS, RADIUS, SHADOW } from '../../../constants/theme';
 
 const REASONS = ['Out of stock', 'Customer not reachable', 'Prescription needed', 'Address too far'];
+const OUTCOMES = [
+  { key: 'confirmed', label: 'রাজি', sub: 'দাম মেনেছেন — অর্ডার কনফার্ম', icon: 'checkmark-circle', tone: COLORS.primary },
+  { key: 'no_answer', label: 'ধরেনি', sub: 'ফোন ধরেননি', icon: 'call-outline', tone: COLORS.slate600 },
+  { key: 'call_later', label: 'পরে কল', sub: 'পরে ফোন করতে বললেন', icon: 'time-outline', tone: COLORS.amber },
+  { key: 'rejected', label: 'নেবে না', sub: 'অর্ডার বাতিল হবে', icon: 'close-circle', tone: COLORS.accent },
+];
 
-/** One online order for the pharmacy: details + next step buttons */
+/** One online order for the pharmacy: details + next step buttons. Prescription orders: bill, price, phone call. */
 export default function PharmacyOnlineOrder() {
   const { id, confirm } = useLocalSearchParams();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const me = useSelector((s) => s.auth.user);
   const { data: o, isLoading, isFetching, error, refetch } = useGetOnlineOrderQuery(id, { pollingInterval: 20000 });
   const [update, { isLoading: saving }] = useUpdateOnlineOrderStatusMutation();
+  const [claim, { isLoading: claiming }] = useClaimOnlineOrderMutation();
+  const [saveItems, { isLoading: savingBill }] = useUpdateOnlineOrderItemsMutation();
+  const [logCall, { isLoading: logging }] = useLogOnlineOrderCallMutation();
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
   const [msg, setMsg] = useState(null);
+  const [lines, setLines] = useState(null); // bill being edited (null = not editing)
+  const [callSheet, setCallSheet] = useState(false);
+  const [callNote, setCallNote] = useState('');
+  const calling = useRef(false);
 
+  const isRequest = o?.orderType === 'request';
+  const editable = isRequest && ['pending', 'priced'].includes(o?.status);
+  const holder = o?.reviewing && String(o.reviewing.id) !== String(me?.id) ? o.reviewing : null;
+  const mine = o?.reviewing && String(o.reviewing.id) === String(me?.id);
+  const dirty = lines !== null;
+
+  const say = (ok, text) => setMsg({ ok, text });
   const go = async (status, why) => {
     setMsg(null);
     try {
       const res = await update({ id, status, reason: why }).unwrap();
-      setMsg({ ok: true, text: res.message });
+      say(true, res.message);
       setCancelling(false);
       setReason('');
     } catch (e) {
-      setMsg({ ok: false, text: e?.message || 'Could not update the order.' });
+      say(false, e?.message || 'Could not update the order.');
     }
   };
 
-  // opened from the notification's "Confirm" button: confirm once the order has loaded
+  // opened from the notification's "Confirm" button (old cart orders only: a prescription order needs a price first)
   const autoDone = useRef(false);
   useEffect(() => {
     if (confirm !== '1' || !o || autoDone.current) return;
     autoDone.current = true;
+    if (o.orderType === 'request') return;
     if (o.status === 'pending') go('confirmed');
-    else if (o.confirmedByName) setMsg({ ok: false, text: `${o.confirmedByName} already confirmed this order.` });
+    else if (o.confirmedByName) say(false, `${o.confirmedByName} already confirmed this order.`);
   }, [confirm, o]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const next = (o?.nextStatuses || []).filter((s) => s !== 'cancelled');
+  // back from the phone app after a call: ask what the customer said
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active' && calling.current) {
+        calling.current = false;
+        setCallSheet(true);
+      }
+    });
+    return () => sub.remove();
+  }, []);
+  const callCustomer = () => {
+    if (isRequest && editable) calling.current = true;
+    Linking.openURL(`tel:${o.phone}`).catch(() => {
+      calling.current = false;
+    });
+  };
+
+  const takeClaim = async (force) => {
+    setMsg(null);
+    try {
+      await claim({ id, force }).unwrap();
+      return true;
+    } catch (e) {
+      say(false, e?.message || 'Could not take this order.');
+      return false;
+    }
+  };
+  const startEdit = async () => {
+    if (!mine && !(await takeClaim(Boolean(holder)))) return;
+    setLines(linesFromItems(o.items || []));
+  };
+  const saveBill = async () => {
+    const problems = lineProblems(lines);
+    if (!lines.length) return say(false, 'অন্তত একটি ওষুধ যোগ করুন।');
+    if (problems.length) return say(false, problems.join('\n'));
+    try {
+      const res = await saveItems({ id, lines: linesToPayload(lines), force: Boolean(holder) }).unwrap();
+      setLines(null);
+      say(true, res.message || 'বিল সেভ হয়েছে।');
+    } catch (e) {
+      say(false, e?.message || 'বিল সেভ হয়নি।');
+    }
+  };
+  const sendCall = async (outcome) => {
+    if (outcome === 'rejected' && !callNote.trim()) return say(false, 'কেন নেবেন না লিখুন (কাস্টমার দেখবেন)।');
+    try {
+      const res = await logCall({ id, outcome, note: callNote.trim() || undefined }).unwrap();
+      setCallSheet(false);
+      setCallNote('');
+      say(true, res.message);
+    } catch (e) {
+      say(false, e?.message || 'কল সেভ হয়নি।');
+    }
+  };
+
+  const next = (o?.nextStatuses || []).filter((s) => s !== 'cancelled' && !(isRequest && (s === 'priced' || s === 'pending')));
   const canCancel = (o?.nextStatuses || []).includes('cancelled');
+  const billedCount = (o?.items || []).filter((i) => i.lineType !== 'unavailable').length;
+  const left = o ? timeLeft(o.expiresAt) : null;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + 10 }]}>
@@ -57,7 +145,12 @@ export default function PharmacyOnlineOrder() {
         </Pressable>
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>{o ? `#${o.orderNo}` : 'Order'}</Text>
-          {o ? <Text style={styles.sub}>{orderTime(o.createdAt)}</Text> : null}
+          {o ? (
+            <Text style={styles.sub}>
+              {orderTime(o.createdAt)}
+              {isRequest ? ' · প্রেসক্রিপশন অর্ডার' : ''}
+            </Text>
+          ) : null}
         </View>
         {o ? <OrderStatusChip status={o.status} /> : null}
       </View>
@@ -75,17 +168,34 @@ export default function PharmacyOnlineOrder() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Card>
+          {/* ---- who is on it, time left, calls */}
+          {editable ? (
+            <View style={[styles.claim, holder ? styles.claimOther : mine ? styles.claimMine : null]}>
+              <Ionicons name={holder ? 'eye' : mine ? 'person-circle' : 'hand-left-outline'} size={18} color={holder ? '#92400e' : COLORS.primaryDeep} />
+              <Text style={[styles.claimText, holder && { color: '#92400e' }]}>
+                {holder ? `${holder.name} দেখছেন` : mine ? 'আপনি দেখছেন' : 'কেউ দেখছেন না'}
+                {left ? ` · ${left} পর নিজে বাতিল` : ''}
+                {o.callAttempts ? ` · ${o.callAttempts} বার কল` : ''}
+              </Text>
+              {!mine ? (
+                <Pressable onPress={() => takeClaim(Boolean(holder))} disabled={claiming} style={styles.claimBtn} accessibilityRole="button">
+                  <Text style={styles.claimBtnText}>{holder ? 'আমি নেব' : 'আমি দেখছি'}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          <Card style={editable ? { marginTop: 12 } : null}>
             <View style={styles.custRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.cust}>{o.customerName}</Text>
-                <Text style={styles.sub}>
+                <Text style={styles.phone} selectable>
                   {o.phone}
-                  {o.member?.memberCode ? ` · ${o.member.memberCode}` : ''}
                 </Text>
+                {o.member?.memberCode ? <Text style={styles.sub}>{o.member.memberCode}</Text> : null}
               </View>
-              <Pressable onPress={() => Linking.openURL(`tel:${o.phone}`)} style={styles.callBtn} accessibilityLabel={`Call ${o.customerName}`}>
-                <Ionicons name="call" size={18} color={COLORS.white} />
+              <Pressable onPress={callCustomer} style={styles.callBtn} accessibilityLabel={`Call ${o.customerName}`}>
+                <Ionicons name="call" size={20} color={COLORS.white} />
               </Pressable>
             </View>
             <View style={styles.where}>
@@ -100,11 +210,7 @@ export default function PharmacyOnlineOrder() {
                   </Text>
                 ) : null}
                 {o.deliveryLat && o.deliveryLng ? (
-                  <Pressable
-                    onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${o.deliveryLat},${o.deliveryLng}`)}
-                    style={styles.mapLink}
-                    accessibilityRole="link"
-                  >
+                  <Pressable onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${o.deliveryLat},${o.deliveryLng}`)} style={styles.mapLink} accessibilityRole="link">
                     <Ionicons name="navigate" size={14} color={COLORS.secondary} />
                     <Text style={styles.mapLinkText}>Open in map</Text>
                   </Pressable>
@@ -116,6 +222,7 @@ export default function PharmacyOnlineOrder() {
                 <Ionicons name="person-circle" size={16} color={COLORS.primaryDeep} />
                 <Text style={styles.confirmedByText}>
                   Confirmed by {o.confirmedByName}
+                  {o.customerApprovedVia === 'app' ? ' (customer in app)' : o.customerApprovedVia === 'phone' ? ' (on the phone)' : ''}
                   {o.confirmedAt ? ` · ${orderTime(o.confirmedAt)}` : ''}
                 </Text>
               </View>
@@ -130,9 +237,49 @@ export default function PharmacyOnlineOrder() {
             ) : null}
           </Card>
 
+          {/* ---- what the customer sent */}
+          {isRequest && (o.prescriptionPreviews?.length || o.requestedItems?.length) ? (
+            <Card style={{ marginTop: 14 }}>
+              <SectionTitle icon="document-text" title="কাস্টমার যা পাঠিয়েছেন" hint={o.prescriptionPreviews?.length ? `${o.prescriptionPreviews.length}টি ছবি · চাপ দিয়ে বড় করুন` : undefined} tone={COLORS.secondary} />
+              <RxGallery previews={o.prescriptionPreviews} height={240} />
+              {o.requestedItems?.length && !dirty ? (
+                <View style={{ marginTop: o.prescriptionPreviews?.length ? 12 : 0 }}>
+                  <RequestedList rows={o.requestedItems} />
+                </View>
+              ) : null}
+            </Card>
+          ) : null}
+
+          {/* ---- the bill */}
           <Card style={{ marginTop: 14 }}>
-            <SectionTitle icon="medkit" title="Medicines" />
-            <OrderItems order={o} />
+            <SectionTitle
+              icon="receipt"
+              title={isRequest ? 'বিল' : 'Medicines'}
+              right={
+                editable && !dirty ? (
+                  <Pressable onPress={startEdit} style={styles.editBtn} accessibilityRole="button">
+                    <Ionicons name="create-outline" size={15} color={COLORS.primary} />
+                    <Text style={styles.editText}>{(o.items || []).length ? 'বিল বদলান' : 'বিল বানান'}</Text>
+                  </Pressable>
+                ) : null
+              }
+            />
+            {dirty ? (
+              <>
+                <BillEditor lines={lines} onChange={setLines} requested={o.requestedItems || []} deliveryCharge={o.deliveryCharge} />
+                {o.status === 'priced' ? <Text style={styles.warn}>দাম পাঠানো হয়ে গেছে — বদলালে কাস্টমারকে আবার দাম পাঠাতে হবে।</Text> : null}
+                <View style={styles.editRow}>
+                  <Pressable onPress={() => setLines(null)} style={[styles.cBtn, { backgroundColor: COLORS.slate100 }]}>
+                    <Text style={{ fontWeight: '800', color: COLORS.slate700 }}>বাদ দিন</Text>
+                  </Pressable>
+                  <PrimaryButton title="বিল সেভ করুন" icon="save" onPress={saveBill} loading={savingBill} style={{ flex: 1.4 }} />
+                </View>
+              </>
+            ) : (o.items || []).length ? (
+              <OrderItems order={o} />
+            ) : (
+              <Text style={styles.emptyBill}>এখনো বিল বানানো হয়নি। ছবি দেখে "বিল বানান" চাপুন।</Text>
+            )}
           </Card>
 
           {msg ? (
@@ -149,6 +296,7 @@ export default function PharmacyOnlineOrder() {
             </Pressable>
           ) : null}
 
+          {/* ---- actions */}
           {cancelling ? (
             <Card style={{ marginTop: 14 }}>
               <Text style={styles.cTitle}>Why cancel?</Text>
@@ -172,9 +320,23 @@ export default function PharmacyOnlineOrder() {
             </Card>
           ) : (
             <View style={{ marginTop: 16, gap: 10 }}>
-              {next.map((s) => (
-                <PrimaryButton key={s} title={ORDER_ACTION_LABEL[s] || ORDER_STATUS[s]?.label} icon={ORDER_STATUS[s]?.icon} onPress={() => go(s)} loading={saving} />
-              ))}
+              {isRequest && o.status === 'pending' && !dirty ? (
+                <>
+                  <PrimaryButton title={`দাম পাঠান · ${taka(o.total, 0)}`} icon="paper-plane" onPress={() => go('priced')} loading={saving} disabled={!billedCount} />
+                  {!billedCount ? <Text style={styles.hint}>আগে বিল বানান (অন্তত একটি ওষুধের দাম)।</Text> : <Text style={styles.hint}>কাস্টমার নোটিফিকেশন পাবেন — অ্যাপে "দাম ঠিক আছে" চাপবেন বা আপনি ফোন করবেন।</Text>}
+                </>
+              ) : null}
+              {isRequest && o.status === 'priced' && !dirty ? (
+                <>
+                  <PrimaryButton title="কাস্টমারকে ফোন করুন" icon="call" tone={COLORS.secondary} onPress={callCustomer} />
+                  <Pressable onPress={() => setCallSheet(true)} style={styles.outline} accessibilityRole="button">
+                    <Text style={styles.outlineText}>কলের ফল লিখুন</Text>
+                  </Pressable>
+                </>
+              ) : null}
+              {!isRequest || !['pending', 'priced'].includes(o.status)
+                ? next.map((s) => <PrimaryButton key={s} title={ORDER_ACTION_LABEL[s] || ORDER_STATUS[s]?.label} icon={ORDER_STATUS[s]?.icon} onPress={() => go(s)} loading={saving} />)
+                : null}
               {next.includes('completed') ? <Text style={styles.hint}>Delivered = medicines leave the stock and a sale invoice of {taka(o.subtotal, 2)} is made.</Text> : null}
               {canCancel ? (
                 <Pressable onPress={() => setCancelling(true)} style={styles.cancel} accessibilityRole="button">
@@ -190,36 +352,74 @@ export default function PharmacyOnlineOrder() {
           </Card>
         </ScrollView>
       )}
+
+      {/* ---- what did the customer say on the phone? */}
+      <Modal visible={callSheet} transparent animationType="slide" onRequestClose={() => setCallSheet(false)}>
+        <Pressable style={styles.sheetBack} onPress={() => setCallSheet(false)} />
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
+          <View style={styles.grab} />
+          <Text style={styles.sheetTitle}>কাস্টমার কী বললেন?</Text>
+          <Text style={styles.sub}>
+            {o?.customerName} · {taka(o?.total, 0)}
+            {o?.callAttempts ? ` · আগে ${o.callAttempts} বার কল` : ''}
+          </Text>
+          <View style={styles.outcomes}>
+            {OUTCOMES.filter((x) => x.key !== 'confirmed' || o?.status === 'priced').map((x) => (
+              <Pressable key={x.key} disabled={logging} onPress={() => sendCall(x.key)} style={({ pressed }) => [styles.outcome, { borderColor: x.tone }, pressed && { backgroundColor: COLORS.slate50 }]} accessibilityRole="button">
+                <Ionicons name={x.icon} size={24} color={x.tone} />
+                <Text style={[styles.outcomeLabel, { color: x.tone }]}>{x.label}</Text>
+                <Text style={styles.outcomeSub}>{x.sub}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <TextInput value={callNote} onChangeText={setCallNote} placeholder='নোট (ঐচ্ছিক) · "নেবে না" হলে কারণ লিখুন' placeholderTextColor={COLORS.slate400} style={styles.reasonInput} maxLength={300} />
+          {o?.status !== 'priced' ? <Text style={[styles.hint, { marginTop: 8 }]}>দাম পাঠানোর পরেই "রাজি" দেওয়া যায়।</Text> : null}
+        </View>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  distRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
-  distText: { fontSize: 12.5, fontWeight: '800', color: COLORS.slate700 },
-  mapLink: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: COLORS.secondarySoft },
-  mapLinkText: { fontSize: 12, fontWeight: '800', color: COLORS.secondary },
-  confirmedBy: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, padding: 8, borderRadius: 10, backgroundColor: COLORS.primarySoft },
-  confirmedByText: { fontSize: 12.5, fontWeight: '700', color: COLORS.primaryInk },
   root: { flex: 1, backgroundColor: COLORS.paper },
   top: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingBottom: 6 },
   back: { width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.white, alignItems: 'center', justifyContent: 'center', ...SHADOW.card },
   title: { fontSize: 18, fontWeight: '900', color: COLORS.dark },
   sub: { fontSize: 12, color: COLORS.slate500 },
+  claim: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: RADIUS.md, backgroundColor: COLORS.slate100 },
+  claimOther: { backgroundColor: COLORS.amberSoft },
+  claimMine: { backgroundColor: COLORS.primarySoft },
+  claimText: { flex: 1, fontSize: 12.5, fontWeight: '800', color: COLORS.primaryInk },
+  claimBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: COLORS.white },
+  claimBtnText: { fontSize: 12, fontWeight: '900', color: COLORS.primaryDeep },
+  distRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
+  distText: { fontSize: 12.5, fontWeight: '800', color: COLORS.slate700 },
+  mapLink: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: COLORS.secondarySoft },
+  mapLinkText: { fontSize: 12, fontWeight: '800', color: COLORS.secondary },
+  confirmedBy: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, padding: 8, borderRadius: 10, backgroundColor: COLORS.primarySoft },
+  confirmedByText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: COLORS.primaryInk },
   custRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   cust: { fontSize: 17, fontWeight: '900', color: COLORS.dark },
-  callBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: COLORS.secondary, alignItems: 'center', justifyContent: 'center' },
+  phone: { fontSize: 19, fontWeight: '900', color: COLORS.secondary, marginTop: 2, letterSpacing: 0.5 },
+  callBtn: { width: 52, height: 52, borderRadius: 26, backgroundColor: COLORS.secondary, alignItems: 'center', justifyContent: 'center' },
   where: { flexDirection: 'row', gap: 8, marginTop: 12, padding: 10, borderRadius: 12, backgroundColor: COLORS.slate50 },
   whereText: { flex: 1, fontSize: 13, color: COLORS.dark, fontWeight: '600', lineHeight: 19 },
   note: { fontSize: 12.5, color: COLORS.slate600, marginTop: 8 },
   rx: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
   rxImg: { width: 48, height: 48, borderRadius: 10, backgroundColor: COLORS.slate100 },
   rxText: { fontSize: 13, fontWeight: '800', color: COLORS.secondary },
+  editBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: COLORS.primarySoft },
+  editText: { fontSize: 12, fontWeight: '900', color: COLORS.primary },
+  editRow: { flexDirection: 'row', gap: 10, marginTop: 14, alignItems: 'center' },
+  warn: { fontSize: 12, color: '#92400e', marginTop: 10, fontWeight: '700' },
+  emptyBill: { fontSize: 13, color: COLORS.slate500, paddingVertical: 8 },
   msg: { marginTop: 14, padding: 12, borderRadius: RADIUS.md },
-  msgText: { fontSize: 13, fontWeight: '700' },
+  msgText: { fontSize: 13, fontWeight: '700', lineHeight: 19 },
   invoice: { marginTop: 14, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 14, borderRadius: RADIUS.md, backgroundColor: COLORS.primarySoft },
   invoiceText: { flex: 1, fontWeight: '800', color: COLORS.primaryDeep },
   hint: { fontSize: 11.5, color: COLORS.slate500, textAlign: 'center' },
+  outline: { height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: COLORS.secondary, alignItems: 'center', justifyContent: 'center' },
+  outlineText: { color: COLORS.secondary, fontWeight: '800' },
   cancel: { height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
   cancelText: { color: COLORS.accent, fontWeight: '800' },
   cTitle: { fontSize: 15, fontWeight: '900', color: COLORS.dark },
@@ -230,4 +430,12 @@ const styles = StyleSheet.create({
   reasonInput: { marginTop: 10, height: 46, borderRadius: 14, borderWidth: 1.5, borderColor: COLORS.slate200, paddingHorizontal: 12, fontSize: 14, color: COLORS.dark },
   cRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
   cBtn: { flex: 1, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+  sheetBack: { flex: 1, backgroundColor: 'rgba(15,23,42,0.4)' },
+  sheet: { backgroundColor: COLORS.white, borderTopLeftRadius: RADIUS.xl, borderTopRightRadius: RADIUS.xl, padding: 18 },
+  grab: { alignSelf: 'center', width: 42, height: 5, borderRadius: 3, backgroundColor: COLORS.slate200, marginBottom: 12 },
+  sheetTitle: { fontSize: 18, fontWeight: '900', color: COLORS.dark },
+  outcomes: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 },
+  outcome: { width: '48%', flexGrow: 1, padding: 12, borderRadius: 16, borderWidth: 1.5, gap: 2 },
+  outcomeLabel: { fontSize: 16, fontWeight: '900', marginTop: 4 },
+  outcomeSub: { fontSize: 11.5, color: COLORS.slate500 },
 });

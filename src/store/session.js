@@ -1,7 +1,6 @@
 import { storage, SESSION_KEY } from '../lib/storage';
 import { baseApi } from './api/baseApi';
 import { loggedIn, loggedOut, sessionRestored } from './slices/authSlice';
-import { cartCleared } from './slices/cartSlice';
 import { registerPush, unregisterPush } from '../lib/push';
 import { clearMedicineAlarms } from '../lib/reminders';
 
@@ -56,7 +55,6 @@ export const logout = () => async (dispatch, getState) => {
   if (kind !== 'shareholder') await unregisterPush(token);
   if (kind === 'customer') await clearMedicineAlarms();
   await storage.remove(SESSION_KEY);
-  dispatch(cartCleared());
   dispatch(loggedOut());
   dispatch(baseApi.util.resetApiState());
 };

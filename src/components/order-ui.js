@@ -1,7 +1,7 @@
 import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { ORDER_STATUS, orderSteps, orderTime } from '../lib/pharmacy';
+import { ORDER_STATUS, orderSteps, orderTime, rxUnitLabel } from '../lib/pharmacy';
 import { taka } from '../lib/format';
 import { fileUrl } from '../lib/config';
 import { COLORS, RADIUS } from '../constants/theme';
@@ -30,7 +30,7 @@ export function OrderTracker({ order }) {
       </View>
     );
   }
-  const steps = orderSteps(order.fulfillment);
+  const steps = orderSteps(order.fulfillment, order.orderType);
   const when = Object.fromEntries((order.timeline || []).map((t) => [t.status, t.at]));
   const current = steps.indexOf(order.status);
   return (
@@ -61,20 +61,34 @@ export function OrderTracker({ order }) {
 /** Lines of the order + totals */
 export function OrderItems({ order }) {
   const items = Array.isArray(order.items) ? order.items : [];
+  // billed lines first, then the ones the pharmacy does not have
+  const sorted = [...items.filter((i) => i.lineType !== 'unavailable'), ...items.filter((i) => i.lineType === 'unavailable')];
   return (
     <View>
-      {items.map((it, i) => (
-        <View key={`${it.medicineId}-${i}`} style={[styles.item, i > 0 && styles.itemBorder]}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.itemName} numberOfLines={1}>{it.name}</Text>
-            <Text style={styles.itemSub} numberOfLines={1}>
-              {it.quantity} {it.unitType === 'strip' ? 'strip' : 'pc'} × {taka(it.unitPrice, 2)}
-              {it.generic ? ` · ${it.generic}` : ''}
-            </Text>
+      {sorted.map((it, i) =>
+        it.lineType === 'unavailable' ? (
+          <View key={`u-${i}`} style={[styles.item, i > 0 && styles.itemBorder]}>
+            <Ionicons name="close-circle" size={18} color={COLORS.slate400} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.itemName, styles.struck]} numberOfLines={1}>{it.name}</Text>
+              <Text style={styles.itemSub} numberOfLines={2}>
+                পাওয়া যায়নি{it.note ? ` · ${it.note}` : ''}
+              </Text>
+            </View>
           </View>
-          <Text style={styles.itemTotal}>{taka(it.totalPrice, 2)}</Text>
-        </View>
-      ))}
+        ) : (
+          <View key={`${it.medicineId || 'c'}-${i}`} style={[styles.item, i > 0 && styles.itemBorder]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.itemName} numberOfLines={1}>{it.name}</Text>
+              <Text style={styles.itemSub} numberOfLines={1}>
+                {it.quantity} {it.lineType === 'custom' ? it.unitLabel || 'pc' : it.unitType === 'strip' ? 'strip' : 'pc'} × {taka(it.unitPrice, 2)}
+                {it.generic ? ` · ${it.generic}` : ''}
+              </Text>
+            </View>
+            <Text style={styles.itemTotal}>{taka(it.totalPrice, 2)}</Text>
+          </View>
+        )
+      )}
       <View style={styles.sumBox}>
         <View style={styles.sumRow}>
           <Text style={styles.sumLabel}>Medicines</Text>
@@ -91,6 +105,27 @@ export function OrderItems({ order }) {
           <Text style={styles.totalValue}>{taka(order.total, 2)}</Text>
         </View>
       </View>
+    </View>
+  );
+}
+
+/** What the customer wrote: medicine names with quantity and unit */
+export function RequestedList({ rows }) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) return null;
+  return (
+    <View style={{ gap: 6 }}>
+      {list.map((r, i) => (
+        <View key={i} style={styles.asked}>
+          <Text style={styles.askedNo}>{i + 1}</Text>
+          <Text style={styles.askedName} numberOfLines={2}>{r.name}</Text>
+          {r.quantity ? (
+            <Text style={styles.askedQty}>
+              {r.quantity} {rxUnitLabel(r.unit)}
+            </Text>
+          ) : null}
+        </View>
+      ))}
     </View>
   );
 }
@@ -125,6 +160,11 @@ const styles = StyleSheet.create({
   itemBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.slate200 },
   itemName: { fontSize: 14, fontWeight: '700', color: COLORS.dark },
   itemSub: { fontSize: 11.5, color: COLORS.slate500, marginTop: 2 },
+  struck: { textDecorationLine: 'line-through', color: COLORS.slate400 },
+  asked: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 12, backgroundColor: COLORS.slate50 },
+  askedNo: { width: 22, height: 22, borderRadius: 11, textAlign: 'center', lineHeight: 22, fontSize: 11, fontWeight: '900', color: COLORS.primaryDeep, backgroundColor: COLORS.primarySoft, overflow: 'hidden' },
+  askedName: { flex: 1, fontSize: 13.5, fontWeight: '700', color: COLORS.dark },
+  askedQty: { fontSize: 12.5, fontWeight: '800', color: COLORS.slate600 },
   itemTotal: { fontSize: 14, fontWeight: '800', color: COLORS.dark, fontVariant: ['tabular-nums'] },
   sumBox: { marginTop: 8, padding: 12, borderRadius: 14, backgroundColor: COLORS.slate50, gap: 4 },
   sumRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

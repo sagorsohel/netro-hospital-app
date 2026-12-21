@@ -1,38 +1,64 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Card, ErrorState, LoadingState, SectionTitle } from '../../../components/ui';
-import { OrderItems, OrderStatusChip, OrderTracker } from '../../../components/order-ui';
-import { useCancelMyOrderMutation, useGetMyOrderQuery } from '../../../store/api/customerApi';
-import { ORDER_STATUS, orderTime } from '../../../lib/pharmacy';
+import { PrimaryButton } from '../../../components/pharmacy-ui';
+import { OrderItems, OrderStatusChip, OrderTracker, RequestedList } from '../../../components/order-ui';
+import { RxGallery } from '../../../components/rx-gallery';
+import { useApproveMyOrderMutation, useCancelMyOrderMutation, useGetMyOrderQuery } from '../../../store/api/customerApi';
+import { ORDER_STATUS, orderTime, timeLeft } from '../../../lib/pharmacy';
 import { isPdf } from '../../../lib/config';
+import { taka } from '../../../lib/format';
 import { COLORS, RADIUS, SHADOW } from '../../../constants/theme';
 
-/** Track one order: steps, items, where, and cancel while the pharmacy has not confirmed it */
+/**
+ * Track one order. Prescription orders: the pharmacy looks at it (pending), sends a bill (priced) —
+ * the customer taps "দাম ঠিক আছে" (or agrees on the phone) — then the usual steps.
+ */
 export default function CustomerOrder() {
   const { id, placed } = useLocalSearchParams();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // the photo links last ~15 minutes: refetching every 20 s keeps them fresh too
   const { data: o, isLoading, isFetching, error, refetch } = useGetMyOrderQuery(id, { pollingInterval: 20000, refetchOnFocus: true });
   const [cancel, { isLoading: cancelling }] = useCancelMyOrderMutation();
+  const [approve, { isLoading: approving }] = useApproveMyOrderMutation();
   const [asking, setAsking] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState(null);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 60000);
+    return () => clearInterval(t);
+  }, []);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/customer/orders'));
 
   const doCancel = async () => {
-    setMsg('');
+    setMsg(null);
     try {
       await cancel({ id, reason: 'Cancelled by customer' }).unwrap();
       setAsking(false);
     } catch (e) {
-      setMsg(e?.message || 'Could not cancel.');
+      setMsg({ ok: false, text: e?.message || 'বাতিল করা যায়নি।' });
+    }
+  };
+  const doApprove = async () => {
+    setMsg(null);
+    try {
+      await approve(id).unwrap();
+      setMsg({ ok: true, text: 'ধন্যবাদ! অর্ডার কনফার্ম হয়েছে। ফার্মেসি ওষুধ গুছিয়ে দিচ্ছে।' });
+    } catch (e) {
+      setMsg({ ok: false, text: e?.message || 'কনফার্ম করা যায়নি। আবার চেষ্টা করুন।' });
+      refetch();
     }
   };
 
-  const s = o ? ORDER_STATUS[o.status] : null;
+  const s = o ? ORDER_STATUS[o.status] || ORDER_STATUS.pending : null;
+  const isRequest = o?.orderType === 'request';
+  const left = o ? timeLeft(o.expiresAt) : null;
+  const billed = (o?.items || []).length > 0;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + 10 }]}>
@@ -44,14 +70,14 @@ export default function CustomerOrder() {
           <Text style={styles.title}>{o ? `#${o.orderNo}` : 'Order'}</Text>
           {o ? <Text style={styles.sub}>{orderTime(o.createdAt)}</Text> : null}
         </View>
-        {o ? <OrderStatusChip status={o.status} /> : null}
+        {o ? <OrderStatusChip status={o.status} bangla={isRequest} /> : null}
       </View>
 
       {isLoading ? (
-        <LoadingState label="Loading order…" />
+        <LoadingState label="অর্ডার লোড হচ্ছে…" />
       ) : error || !o ? (
         <View style={{ padding: 18 }}>
-          <ErrorState message={error?.message || 'Order not found.'} onRetry={refetch} />
+          <ErrorState message={error?.message || 'অর্ডার পাওয়া যায়নি।'} onRetry={refetch} />
         </View>
       ) : (
         <ScrollView
@@ -63,77 +89,123 @@ export default function CustomerOrder() {
             <View style={styles.thanks}>
               <Ionicons name="checkmark-circle" size={26} color={COLORS.white} />
               <View style={{ flex: 1 }}>
-                <Text style={styles.thanksTitle}>Order placed! অর্ডার হয়েছে</Text>
-                <Text style={styles.thanksText}>The pharmacy will confirm it soon. You will get a notification at every step.</Text>
+                <Text style={styles.thanksTitle}>অর্ডার পাঠানো হয়েছে!</Text>
+                <Text style={styles.thanksText}>ফার্মেসি দেখে দাম জানাবে। প্রতিটি ধাপে নোটিফিকেশন পাবেন।</Text>
               </View>
             </View>
           ) : null}
 
-          <View style={[styles.hero, { backgroundColor: s.soft }]}>
-            <View style={[styles.heroIcon, { backgroundColor: s.tone }]}>
-              <Ionicons name={s.icon} size={24} color={COLORS.white} />
+          {/* ---- what is happening now */}
+          {isRequest && o.status === 'pending' ? (
+            <View style={[styles.hero, { backgroundColor: s.soft }]}>
+              <View style={[styles.heroIcon, { backgroundColor: s.tone }]}>
+                <Ionicons name="eye" size={24} color={COLORS.white} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.heroTitle, { color: s.tone, fontSize: 16 }]}>ফার্মেসি আপনার প্রেসক্রিপশন দেখছে</Text>
+                <Text style={styles.heroBn}>দাম ঠিক হলে নোটিফিকেশন পাবেন{left ? ` · ${left} এর মধ্যে না হলে নিজে থেকে বাতিল হবে` : ''}</Text>
+              </View>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.heroTitle, { color: s.tone }]}>{s.label}</Text>
-              <Text style={styles.heroBn}>{s.bn}</Text>
+          ) : isRequest && o.status === 'priced' ? (
+            <View style={[styles.hero, { backgroundColor: s.soft }]}>
+              <View style={[styles.heroIcon, { backgroundColor: s.tone }]}>
+                <Ionicons name="pricetag" size={24} color={COLORS.white} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.heroTitle, { color: s.tone }]}>দাম ঠিক হয়েছে · {taka(o.total, 0)}</Text>
+                <Text style={styles.heroBn}>নিচের বিল দেখে "দাম ঠিক আছে" চাপুন, নয়তো ফার্মেসি আপনাকে ফোন করবে।</Text>
+              </View>
             </View>
-          </View>
+          ) : (
+            <View style={[styles.hero, { backgroundColor: s.soft }]}>
+              <View style={[styles.heroIcon, { backgroundColor: s.tone }]}>
+                <Ionicons name={s.icon} size={24} color={COLORS.white} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.heroTitle, { color: s.tone }]}>{isRequest ? s.bn : s.label}</Text>
+                <Text style={styles.heroBn}>{isRequest ? s.label : s.bn}</Text>
+              </View>
+            </View>
+          )}
+
+          {msg ? (
+            <View style={[styles.msg, { backgroundColor: msg.ok ? COLORS.primarySoft : COLORS.accentSoft }]} accessibilityLiveRegion="polite">
+              <Text style={[styles.msgText, { color: msg.ok ? COLORS.primaryInk : '#9f1239' }]}>{msg.text}</Text>
+            </View>
+          ) : null}
+
+          {/* ---- the bill */}
+          {billed ? (
+            <Card style={[{ marginTop: 14 }, o.status === 'priced' && styles.billCard]}>
+              <SectionTitle icon="receipt" title={isRequest ? 'বিল' : 'Medicines'} hint={o.status === 'priced' && left ? `${left} বাকি` : undefined} />
+              <OrderItems order={o} />
+              {o.status === 'priced' ? (
+                <View style={{ marginTop: 14, gap: 10 }}>
+                  <PrimaryButton title={`দাম ঠিক আছে · ${taka(o.total, 0)}`} icon="checkmark-circle" onPress={doApprove} loading={approving} />
+                  <Text style={styles.small}>টাকা দেবেন ওষুধ হাতে পেয়ে ({o.fulfillment === 'pickup' ? 'কাউন্টারে' : 'ডেলিভারির সময়'})।</Text>
+                </View>
+              ) : null}
+            </Card>
+          ) : null}
+
+          {/* ---- what the customer sent */}
+          {isRequest && (o.prescriptionPreviews?.length || o.requestedItems?.length) ? (
+            <Card style={{ marginTop: 14 }}>
+              <SectionTitle icon="document-text" title="আপনি যা পাঠিয়েছেন" tone={COLORS.secondary} />
+              <RxGallery previews={o.prescriptionPreviews} height={180} />
+              {o.requestedItems?.length ? (
+                <View style={{ marginTop: o.prescriptionPreviews?.length ? 12 : 0 }}>
+                  <RequestedList rows={o.requestedItems} />
+                </View>
+              ) : null}
+            </Card>
+          ) : null}
 
           <Card style={{ marginTop: 14 }}>
-            <SectionTitle icon="git-commit" title="Order progress" />
+            <SectionTitle icon="git-commit" title={isRequest ? 'অর্ডারের ধাপ' : 'Order progress'} />
             <OrderTracker order={o} />
           </Card>
 
           <Card style={{ marginTop: 14 }}>
-            <SectionTitle icon="medkit" title="Medicines" />
-            <OrderItems order={o} />
-          </Card>
-
-          <Card style={{ marginTop: 14 }}>
-            <SectionTitle icon={o.fulfillment === 'pickup' ? 'storefront' : 'location'} title={o.fulfillment === 'pickup' ? 'Pickup from' : 'Deliver to'} tone={COLORS.secondary} />
+            <SectionTitle icon={o.fulfillment === 'pickup' ? 'storefront' : 'location'} title={o.fulfillment === 'pickup' ? 'যেখান থেকে নেবেন' : 'ডেলিভারি ঠিকানা'} tone={COLORS.secondary} />
             <Text style={styles.addr}>{o.fulfillment === 'pickup' ? [o.pharmacy?.name, o.pharmacy?.address].filter(Boolean).join('\n') : o.deliveryAddress}</Text>
             {o.fulfillment !== 'pickup' && o.distanceKm ? (
               <Text style={styles.note}>
-                {Number(o.distanceKm).toFixed(1)} km from the pharmacy · delivery charge ৳{Number(o.deliveryCharge || 0).toFixed(0)}
+                ফার্মেসি থেকে {Number(o.distanceKm).toFixed(1)} km · ডেলিভারি চার্জ ৳{Number(o.deliveryCharge || 0).toFixed(0)}
               </Text>
             ) : null}
-            {o.note ? <Text style={styles.note}>Note: {o.note}</Text> : null}
+            {o.note ? <Text style={styles.note}>নোট: {o.note}</Text> : null}
             {o.prescriptionUrl ? (
               <Pressable onPress={() => Linking.openURL(o.prescriptionUrl)} style={styles.rx} accessibilityRole="link">
-                {isPdf(o.prescriptionUrl) ? (
-                  <Ionicons name="document-text" size={26} color={COLORS.secondary} />
-                ) : (
-                  <Image source={{ uri: o.prescriptionUrl }} style={styles.rxImg} />
-                )}
+                {isPdf(o.prescriptionUrl) ? <Ionicons name="document-text" size={26} color={COLORS.secondary} /> : <Image source={{ uri: o.prescriptionUrl }} style={styles.rxImg} />}
                 <Text style={styles.rxText}>Prescription attached</Text>
               </Pressable>
             ) : null}
             {o.pharmacy?.phone ? (
               <Pressable onPress={() => Linking.openURL(`tel:${o.pharmacy.phone}`)} style={styles.call} accessibilityRole="button">
                 <Ionicons name="call" size={17} color={COLORS.white} />
-                <Text style={styles.callText}>Call the pharmacy</Text>
+                <Text style={styles.callText}>ফার্মেসিতে ফোন করুন</Text>
               </Pressable>
             ) : null}
           </Card>
 
-          {o.status === 'pending' ? (
+          {o.canCancel ?? ['pending', 'priced'].includes(o.status) ? (
             asking ? (
               <View style={[styles.confirm, SHADOW.card]}>
-                <Text style={styles.confirmTitle}>Cancel this order?</Text>
-                <Text style={styles.confirmText}>অর্ডারটি বাতিল করতে চান?</Text>
-                {msg ? <Text style={styles.err}>{msg}</Text> : null}
+                <Text style={styles.confirmTitle}>অর্ডারটি বাতিল করতে চান?</Text>
+                <Text style={styles.confirmText}>Cancel this order?</Text>
                 <View style={styles.confirmRow}>
                   <Pressable onPress={() => setAsking(false)} style={[styles.cBtn, styles.cKeep]} accessibilityRole="button">
-                    <Text style={styles.cKeepText}>Keep order</Text>
+                    <Text style={styles.cKeepText}>না, রাখুন</Text>
                   </Pressable>
                   <Pressable onPress={doCancel} disabled={cancelling} style={[styles.cBtn, styles.cYes, cancelling && { opacity: 0.6 }]} accessibilityRole="button">
-                    <Text style={styles.cYesText}>{cancelling ? 'Cancelling…' : 'Yes, cancel'}</Text>
+                    <Text style={styles.cYesText}>{cancelling ? 'বাতিল হচ্ছে…' : 'হ্যাঁ, বাতিল'}</Text>
                   </Pressable>
                 </View>
               </View>
             ) : (
               <Pressable onPress={() => setAsking(true)} style={styles.cancel} accessibilityRole="button">
-                <Text style={styles.cancelText}>Cancel order</Text>
+                <Text style={styles.cancelText}>অর্ডার বাতিল করুন</Text>
               </Pressable>
             )
           ) : null}
@@ -155,7 +227,11 @@ const styles = StyleSheet.create({
   hero: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: RADIUS.lg },
   heroIcon: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center' },
   heroTitle: { fontSize: 19, fontWeight: '900' },
-  heroBn: { fontSize: 13, color: COLORS.slate600, marginTop: 1 },
+  heroBn: { fontSize: 12.5, color: COLORS.slate600, marginTop: 2, lineHeight: 18 },
+  billCard: { borderWidth: 2, borderColor: COLORS.amber },
+  msg: { marginTop: 14, padding: 12, borderRadius: RADIUS.md },
+  msgText: { fontSize: 13, fontWeight: '700', lineHeight: 19 },
+  small: { fontSize: 11.5, color: COLORS.slate500, textAlign: 'center' },
   addr: { fontSize: 13.5, color: COLORS.dark, lineHeight: 20, fontWeight: '600' },
   note: { fontSize: 12.5, color: COLORS.slate500, marginTop: 8 },
   rx: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
@@ -168,7 +244,6 @@ const styles = StyleSheet.create({
   confirm: { marginTop: 18, padding: 16, borderRadius: RADIUS.lg, backgroundColor: COLORS.white },
   confirmTitle: { fontSize: 16, fontWeight: '900', color: COLORS.dark },
   confirmText: { fontSize: 13, color: COLORS.slate500, marginTop: 2 },
-  err: { color: COLORS.accent, fontSize: 12.5, marginTop: 8, fontWeight: '600' },
   confirmRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
   cBtn: { flex: 1, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   cKeep: { backgroundColor: COLORS.slate100 },

@@ -1,314 +1,502 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useDispatch, useSelector } from 'react-redux';
-import { PharmacyHeader, Stepper, PrimaryButton } from '../../../components/pharmacy-ui';
-import { ChipRow, ErrorState, LoadingState, SearchBox } from '../../../components/ui';
-import { MedThumb } from '../../../components/order-ui';
-import { useGetShopCategoriesQuery, useGetShopInfoQuery, useGetShopMedicinesQuery } from '../../../store/api/customerApi';
-import { addToCart, selectCartCount, selectCartTotal } from '../../../store/slices/cartSlice';
+import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useSelector } from 'react-redux';
+import { PharmacyHeader, Field, Stepper, PrimaryButton } from '../../../components/pharmacy-ui';
+import { Card, SectionTitle } from '../../../components/ui';
+import { useGetDeliveryQuoteMutation, useGetShopInfoQuery, usePlaceOrderMutation } from '../../../store/api/customerApi';
+import { DeliveryLocationPicker } from '../../../components/delivery-location-picker';
+import { preparePrescriptionFile, uploadPrescriptionFile } from '../../../lib/prescription-upload';
+import { RX_UNITS } from '../../../lib/pharmacy';
 import { taka } from '../../../lib/format';
 import { COLORS, RADIUS, SHADOW } from '../../../constants/theme';
 
-function useDebounced(value, ms = 350) {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return v;
-}
+const MAX_PHOTOS = 5;
+const MAX_ROWS = 30;
+const draftKey = (id) => `netro_order_draft_${id || 'guest'}`;
+let seq = 0;
+const newKey = () => `${Date.now()}_${++seq}`;
+const emptyRow = () => ({ key: newKey(), name: '', quantity: 1, unit: 'strip' });
 
-const greeting = () => {
-  const h = new Date().getHours();
-  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-};
-
-/** Shop: medicines in stock at the main branch. Add to cart by piece or strip. */
-export default function ShopScreen() {
+/**
+ * অর্ডার করুন: prescription photos (camera / gallery / PDF) and/or medicine names typed by hand.
+ * The pharmacy checks it and sets the price; the customer agrees in the app or on the phone.
+ * The form is kept as a draft on the phone until the order is sent.
+ */
+export default function NewOrderScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const user = useSelector((s) => s.auth.user);
-  const cartCount = useSelector(selectCartCount);
-  const cartTotal = useSelector(selectCartTotal);
-  const [search, setSearch] = useState('');
-  const term = useDebounced(search.trim());
-  const [category, setCategory] = useState('all');
-  const [limit, setLimit] = useState(30);
-  useEffect(() => setLimit(30), [term, category]);
+  const token = useSelector((s) => s.auth.token);
+  const { data: info, isLoading: infoLoading } = useGetShopInfoQuery(undefined, { refetchOnFocus: true });
+  const [placeOrder, { isLoading: placing }] = usePlaceOrderMutation();
 
-  const { data: info } = useGetShopInfoQuery(undefined, { refetchOnFocus: true });
-  const { data: cats } = useGetShopCategoriesQuery();
-  const { data, isLoading, isFetching, error, refetch } = useGetShopMedicinesQuery({ search: term, category, limit });
-  const list = data?.data || [];
-  const total = data?.pagination?.total ?? list.length;
-  const [picked, setPicked] = useState(null);
+  const [files, setFiles] = useState([]); // { key, localUri, kind, status: uploading|done|error, progress, publicId, error }
+  const [rows, setRows] = useState([emptyRow()]);
+  const [fulfillment, setFulfillment] = useState('delivery');
+  const [address, setAddress] = useState(user?.address || '');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [spot, setSpot] = useState(user?.location || null);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [quote, setQuote] = useState(null);
+  const [getQuote, { isLoading: quoting }] = useGetDeliveryQuoteMutation();
+  const [loaded, setLoaded] = useState(false);
+  const uploads = useRef({}); // key -> abort
+  const pricing = info?.deliveryPricing;
+  const perKm = pricing?.mode === 'per_km';
 
-  const catOptions = useMemo(
-    () => [{ key: 'all', label: 'All' }, ...(cats || []).filter((c) => c.category).map((c) => ({ key: c.category, label: c.category, count: c.count }))],
-    [cats]
+  // ---- draft: load once, then save as the customer types
+  useEffect(() => {
+    let alive = true;
+    AsyncStorage.getItem(draftKey(user?.id))
+      .then((raw) => {
+        if (!alive || !raw) return;
+        const d = JSON.parse(raw);
+        if (Array.isArray(d.files)) setFiles(d.files.map((f) => (f.status === 'done' ? f : { ...f, status: 'error', error: 'আপলোড শেষ হয়নি' })));
+        if (Array.isArray(d.rows) && d.rows.length) setRows(d.rows.map((r) => ({ ...emptyRow(), ...r, key: newKey() })));
+        if (d.fulfillment) setFulfillment(d.fulfillment);
+        if (d.address) setAddress(d.address);
+        if (d.note) setNote(d.note);
+        if (d.spot) setSpot(d.spot);
+      })
+      .catch(() => {})
+      .finally(() => alive && setLoaded(true));
+    return () => {
+      alive = false;
+    };
+  }, [user?.id]);
+  useEffect(() => {
+    if (!loaded) return undefined;
+    const t = setTimeout(() => {
+      const draft = { files: files.map(({ key, localUri, kind, status, publicId }) => ({ key, localUri, kind, status, publicId })), rows, fulfillment, address, note, spot };
+      AsyncStorage.setItem(draftKey(user?.id), JSON.stringify(draft)).catch(() => {});
+    }, 400);
+    return () => clearTimeout(t);
+  }, [loaded, files, rows, fulfillment, address, note, spot, user?.id]);
+  useEffect(() => () => Object.values(uploads.current).forEach((abort) => abort?.()), []);
+
+  // ---- follow what the pharmacy offers
+  useEffect(() => {
+    if (!info) return;
+    if (fulfillment === 'delivery' && !info.deliveryEnabled && info.pickupEnabled) setFulfillment('pickup');
+    if (fulfillment === 'pickup' && !info.pickupEnabled && info.deliveryEnabled) setFulfillment('delivery');
+  }, [info, fulfillment]);
+  useEffect(() => {
+    if (!address && user?.address) setAddress(user.address);
+  }, [user?.address]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!spot || fulfillment !== 'delivery' || !info?.deliveryEnabled) return undefined;
+    let alive = true;
+    getQuote(spot)
+      .unwrap()
+      .then((q) => alive && setQuote(q))
+      .catch((e) => alive && setQuote({ deliverable: false, charge: null, message: e?.message || 'ডেলিভারি চার্জ জানা যায়নি।' }));
+    return () => {
+      alive = false;
+    };
+  }, [spot?.lat, spot?.lng, fulfillment, info?.deliveryEnabled, pricing?.mode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- photos
+  const patchFile = useCallback((key, patch) => setFiles((list) => list.map((f) => (f.key === key ? { ...f, ...patch } : f))), []);
+  const startUpload = useCallback(
+    async (key, asset) => {
+      patchFile(key, { status: 'uploading', progress: 0, error: null });
+      try {
+        const file = await preparePrescriptionFile(asset);
+        patchFile(key, { localUri: file.uri, kind: file.kind });
+        const job = uploadPrescriptionFile(file, token, (p) => patchFile(key, { progress: p }));
+        uploads.current[key] = job.abort;
+        const res = await job.promise;
+        patchFile(key, { status: 'done', progress: 1, publicId: res.publicId, kind: res.kind || file.kind });
+      } catch (e) {
+        if (e?.message === 'aborted') return;
+        patchFile(key, { status: 'error', error: e?.message || 'আপলোড হয়নি' });
+      } finally {
+        delete uploads.current[key];
+      }
+    },
+    [patchFile, token]
   );
+  const addAssets = (assets) => {
+    setError('');
+    const room = MAX_PHOTOS - files.length;
+    if (room <= 0) return setError(`সর্বোচ্চ ${MAX_PHOTOS}টি ছবি দেওয়া যায়।`);
+    const take = assets.slice(0, room);
+    if (assets.length > room) setError(`সর্বোচ্চ ${MAX_PHOTOS}টি ছবি — বাকিগুলো নেওয়া হয়নি।`);
+    const added = take.map((a) => ({
+      key: newKey(),
+      asset: a,
+      localUri: a.uri,
+      kind: a.mimeType === 'application/pdf' || /\.pdf$/i.test(a.name || '') ? 'pdf' : 'image',
+      status: 'uploading',
+      progress: 0,
+    }));
+    setFiles((list) => [...list, ...added]);
+    added.forEach((f) => startUpload(f.key, f.asset));
+  };
+  const takePhoto = async () => {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) return setError('প্রেসক্রিপশনের ছবি তুলতে ক্যামেরার অনুমতি দিন।');
+    const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
+    if (!r.canceled && r.assets?.length) addAssets(r.assets);
+  };
+  const fromGallery = async () => {
+    const r = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      selectionLimit: Math.max(1, MAX_PHOTOS - files.length),
+      quality: 1,
+    });
+    if (!r.canceled && r.assets?.length) addAssets(r.assets);
+  };
+  const choosePdf = async () => {
+    const r = await DocumentPicker.getDocumentAsync({ type: ['application/pdf'], copyToCacheDirectory: true });
+    if (!r.canceled && r.assets?.[0]) addAssets(r.assets);
+  };
+  const retry = (f) => startUpload(f.key, { uri: f.localUri, mimeType: f.kind === 'pdf' ? 'application/pdf' : 'image/jpeg', name: f.kind === 'pdf' ? 'prescription.pdf' : undefined });
+  const removeFile = (key) => {
+    uploads.current[key]?.();
+    setFiles((list) => list.filter((f) => f.key !== key));
+  };
 
+  // ---- medicine rows
+  const setRow = (key, patch) => setRows((list) => list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  const addRow = () => setRows((list) => (list.length >= MAX_ROWS ? list : [...list, emptyRow()]));
+  const removeRow = (key) => setRows((list) => (list.length <= 1 ? [emptyRow()] : list.filter((r) => r.key !== key)));
+
+  const named = useMemo(() => rows.filter((r) => r.name.trim()), [rows]);
+  const doneFiles = files.filter((f) => f.status === 'done');
+  const busy = files.some((f) => f.status === 'uploading');
+  const failed = files.some((f) => f.status === 'error');
+
+  const quoted = quote && quote.deliverable && quote.charge !== null && quote.charge !== undefined;
+  const delivery = fulfillment === 'delivery' ? (quoted ? Number(quote.charge) : perKm ? 0 : Number(info?.deliveryCharge || 0)) : 0;
+  const needsPin = fulfillment === 'delivery' && Boolean(pricing?.needsLocation);
+  const outOfRange = fulfillment === 'delivery' && quote && !quote.deliverable && quote.distanceKm;
   const closed = info && !info.ordersEnabled;
+  const empty = !doneFiles.length && !named.length;
 
-  const header = (
-    <View>
-      <PharmacyHeader
-        height={226}
-        subtitle={`${greeting()}, ${user?.name?.split(' ')[0] || ''}`}
-        title="Order medicine"
-        right={
-          <Pressable onPress={() => router.navigate('/customer/cart')} style={styles.cartBtn} accessibilityLabel={`Cart, ${cartCount} items`}>
-            <Ionicons name="bag-handle" size={21} color={COLORS.primaryDeep} />
-            {cartCount > 0 ? (
-              <View style={styles.cartBadge}>
-                <Text style={styles.cartBadgeText}>{cartCount}</Text>
+  const submit = async () => {
+    setError('');
+    if (empty) return setError('প্রেসক্রিপশনের ছবি দিন অথবা অন্তত একটি ওষুধের নাম লিখুন।');
+    if (named.some((r) => r.name.trim().length < 2)) return setError('ওষুধের নাম ঠিকমতো লিখুন।');
+    if (fulfillment === 'delivery' && address.trim().length < 5) return setError('পুরো ডেলিভারি ঠিকানা লিখুন।');
+    if (needsPin && !spot) return setError('ডেলিভারি চার্জ জানতে ম্যাপে আপনার লোকেশন দিন।');
+    if (outOfRange) return setError(quote.message || 'এই জায়গায় হোম ডেলিভারি যায় না। পিকআপ বেছে নিন।');
+    try {
+      const res = await placeOrder({
+        prescriptionFiles: doneFiles.map((f) => f.publicId),
+        requestedItems: named.map((r) => ({ name: r.name.trim(), quantity: r.quantity, unit: r.unit })),
+        fulfillment,
+        deliveryAddress: fulfillment === 'delivery' ? address.trim() : undefined,
+        lat: fulfillment === 'delivery' && spot ? spot.lat : undefined,
+        lng: fulfillment === 'delivery' && spot ? spot.lng : undefined,
+        note: note.trim() || undefined,
+      }).unwrap();
+      await AsyncStorage.removeItem(draftKey(user?.id)).catch(() => {});
+      setFiles([]);
+      setRows([emptyRow()]);
+      setNote('');
+      router.push({ pathname: '/customer/order/[id]', params: { id: res.data.id, placed: '1' } });
+    } catch (e) {
+      setError(e?.code === 'APP_UPDATE_REQUIRED' ? 'অর্ডার করতে অ্যাপটি আপডেট করুন (Play Store থেকে)।' : e?.message || 'অর্ডার পাঠানো যায়নি। আবার চেষ্টা করুন।');
+    }
+  };
+
+  return (
+    <KeyboardAwareScrollView style={styles.root} contentContainerStyle={{ paddingBottom: 140 }} bottomOffset={120} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <PharmacyHeader height={170} subtitle={info?.pharmacy?.name || 'Netro Pharmacy'} title="অর্ডার করুন">
+        <Text style={styles.headHint}>প্রেসক্রিপশনের ছবি দিন বা ওষুধের নাম লিখুন — ফার্মেসি দাম জানিয়ে দেবে</Text>
+      </PharmacyHeader>
+      <View style={styles.body}>
+        {closed ? (
+          <View style={[styles.error, { marginTop: 0, marginBottom: 14 }]}>
+            <Ionicons name="moon" size={17} color={COLORS.amber} />
+            <Text style={[styles.errorText, { color: '#92400e' }]}>{info.message || 'এখন অনলাইন অর্ডার বন্ধ আছে।'}</Text>
+          </View>
+        ) : null}
+
+        {/* ---- prescription photos */}
+        <Card style={SHADOW.card}>
+          <SectionTitle icon="document-text" title="প্রেসক্রিপশন" hint={`ছবি বা PDF · সর্বোচ্চ ${MAX_PHOTOS}টি`} tone={COLORS.secondary} />
+          {files.length ? (
+            <View style={styles.photos}>
+              {files.map((f) => (
+                <View key={f.key} style={styles.photo}>
+                  {f.kind === 'pdf' ? (
+                    <View style={[StyleSheet.absoluteFill, styles.pdf]}>
+                      <Ionicons name="document-text" size={26} color={COLORS.secondary} />
+                      <Text style={styles.pdfText}>PDF</Text>
+                    </View>
+                  ) : f.localUri ? (
+                    <Image source={{ uri: f.localUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                  ) : null}
+                  {f.status === 'uploading' ? (
+                    <View style={styles.photoCover}>
+                      <ActivityIndicator color={COLORS.white} />
+                      <Text style={styles.photoPct}>{Math.round((f.progress || 0) * 100)}%</Text>
+                      <View style={styles.bar}>
+                        <View style={[styles.barFill, { width: `${Math.round((f.progress || 0) * 100)}%` }]} />
+                      </View>
+                    </View>
+                  ) : f.status === 'error' ? (
+                    <Pressable onPress={() => retry(f)} style={[styles.photoCover, { backgroundColor: 'rgba(159,18,57,0.72)' }]} accessibilityRole="button" accessibilityLabel="আবার আপলোড করুন">
+                      <Ionicons name="refresh" size={22} color={COLORS.white} />
+                      <Text style={styles.photoPct}>আবার চেষ্টা</Text>
+                    </Pressable>
+                  ) : (
+                    <View style={styles.okTick}>
+                      <Ionicons name="checkmark" size={12} color={COLORS.white} />
+                    </View>
+                  )}
+                  <Pressable onPress={() => removeFile(f.key)} hitSlop={8} style={styles.photoX} accessibilityLabel="ছবি সরান">
+                    <Ionicons name="close" size={14} color={COLORS.white} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {files.length < MAX_PHOTOS ? (
+            <View style={styles.rxBtns}>
+              <Pressable onPress={takePhoto} style={styles.rxBtn} accessibilityRole="button">
+                <Ionicons name="camera-outline" size={18} color={COLORS.secondary} />
+                <Text style={styles.rxBtnText}>ছবি তুলুন</Text>
+              </Pressable>
+              <Pressable onPress={fromGallery} style={styles.rxBtn} accessibilityRole="button">
+                <Ionicons name="images-outline" size={18} color={COLORS.secondary} />
+                <Text style={styles.rxBtnText}>গ্যালারি</Text>
+              </Pressable>
+              <Pressable onPress={choosePdf} style={[styles.rxBtn, { flex: 0.7 }]} accessibilityRole="button">
+                <Ionicons name="document-outline" size={18} color={COLORS.secondary} />
+                <Text style={styles.rxBtnText}>PDF</Text>
+              </Pressable>
+            </View>
+          ) : null}
+          <Text style={styles.small}>ছবি শুধু আপনি ও ফার্মেসি দেখতে পারবে।</Text>
+        </Card>
+
+        {/* ---- medicine names */}
+        <Card style={[SHADOW.card, { marginTop: 14 }]}>
+          <SectionTitle icon="medkit" title="ওষুধের নাম লিখুন" hint="প্রেসক্রিপশন না থাকলে বা আরও কিছু লাগলে" />
+          {rows.map((r, i) => (
+            <View key={r.key} style={[styles.row, i > 0 && styles.rowBorder]}>
+              <View style={styles.rowTop}>
+                <Text style={styles.rowNo}>{i + 1}</Text>
+                <TextInput
+                  value={r.name}
+                  onChangeText={(t) => setRow(r.key, { name: t.slice(0, 120) })}
+                  placeholder="ওষুধের নাম, যেমন Napa 500"
+                  placeholderTextColor={COLORS.slate400}
+                  style={styles.rowInput}
+                  returnKeyType="next"
+                  onSubmitEditing={i === rows.length - 1 && r.name.trim() ? addRow : undefined}
+                  accessibilityLabel={`ওষুধ ${i + 1}`}
+                />
+                <Pressable onPress={() => removeRow(r.key)} hitSlop={10} accessibilityLabel="এই ওষুধ সরান">
+                  <Ionicons name="trash-outline" size={18} color={COLORS.accent} />
+                </Pressable>
               </View>
-            ) : null}
-          </Pressable>
-        }
-      >
-        <View style={styles.branch}>
-          <Ionicons name="storefront" size={13} color={COLORS.cream} />
-          <Text style={styles.branchText} numberOfLines={1}>
-            {info?.pharmacy?.name ? `From ${info.pharmacy.name}` : 'Netro Pharmacy'}
-            {info?.deliveryEnabled ? ' · Home delivery' : ''}
-            {info?.pickupEnabled ? ' · Pickup' : ''}
+              <View style={styles.rowBottom}>
+                <Stepper value={r.quantity} min={1} max={1000} onChange={(q) => setRow(r.key, { quantity: q })} />
+                <View style={styles.units}>
+                  {RX_UNITS.map((u) => {
+                    const on = r.unit === u.key;
+                    return (
+                      <Pressable key={u.key} onPress={() => setRow(r.key, { unit: u.key })} style={[styles.unit, on && styles.unitOn]} accessibilityRole="radio" accessibilityState={{ selected: on }}>
+                        <Text style={[styles.unitText, on && styles.unitTextOn]}>{u.label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+          ))}
+          {rows.length < MAX_ROWS ? (
+            <Pressable onPress={addRow} style={styles.addRow} accessibilityRole="button">
+              <Ionicons name="add-circle" size={18} color={COLORS.primary} />
+              <Text style={styles.addRowText}>আরেকটি ওষুধ যোগ করুন</Text>
+            </Pressable>
+          ) : null}
+        </Card>
+
+        {/* ---- delivery / pickup */}
+        <Card style={[SHADOW.card, { marginTop: 14 }]}>
+          <SectionTitle icon="bicycle" title="কীভাবে নেবেন?" hint="ডেলিভারি না নিজে নেবেন" />
+          {infoLoading ? (
+            <ActivityIndicator color={COLORS.primary} />
+          ) : (
+            <View style={styles.ways}>
+              {[
+                {
+                  key: 'delivery',
+                  icon: 'bicycle',
+                  title: 'হোম ডেলিভারি',
+                  sub: perKm
+                    ? `${taka(pricing.perKmRate)} / km${pricing.baseCharge ? ` · ${taka(Math.max(pricing.baseCharge, pricing.minCharge))} থেকে` : ''}`
+                    : info?.deliveryCharge
+                      ? `চার্জ ${taka(info.deliveryCharge)}`
+                      : 'ফ্রি ডেলিভারি',
+                  on: info?.deliveryEnabled,
+                },
+                { key: 'pickup', icon: 'storefront', title: 'নিজে নেব', sub: 'ফার্মেসির কাউন্টার থেকে', on: info?.pickupEnabled },
+              ].map((w) => {
+                const sel = fulfillment === w.key;
+                return (
+                  <Pressable
+                    key={w.key}
+                    disabled={!w.on}
+                    onPress={() => setFulfillment(w.key)}
+                    style={[styles.way, sel && styles.wayOn, !w.on && { opacity: 0.4 }]}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: sel, disabled: !w.on }}
+                  >
+                    <Ionicons name={w.icon} size={22} color={sel ? COLORS.primary : COLORS.slate400} />
+                    <Text style={styles.wayTitle}>{w.title}</Text>
+                    <Text style={styles.waySub}>{w.on ? w.sub : 'এখন নেই'}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+          {fulfillment === 'delivery' ? (
+            <Pressable onPress={() => setMapOpen(true)} style={[styles.mapBtn, spot && styles.mapBtnOn]} accessibilityRole="button">
+              <Ionicons name={spot ? 'location' : 'map-outline'} size={20} color={COLORS.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.mapBtnTitle}>{spot ? 'ডেলিভারি লোকেশন দেওয়া হয়েছে' : 'ম্যাপে লোকেশন দিন'}</Text>
+                <Text style={styles.mapBtnSub}>
+                  {quoting
+                    ? 'দূরত্ব হিসাব হচ্ছে…'
+                    : quote?.distanceKm !== null && quote?.distanceKm !== undefined
+                      ? `${Number(quote.distanceKm).toFixed(1)} km দূরে${quoted ? ` · ডেলিভারি ${taka(quote.charge)}` : ''}`
+                      : spot
+                        ? 'বদলাতে চাপুন'
+                        : needsPin
+                          ? 'ডেলিভারি চার্জ জানতে লাগবে'
+                          : 'রাইডার সহজে খুঁজে পাবে'}
+                </Text>
+              </View>
+              {quoting ? <ActivityIndicator size="small" color={COLORS.primary} /> : <Ionicons name="chevron-forward" size={18} color={COLORS.slate400} />}
+            </Pressable>
+          ) : null}
+          {outOfRange ? (
+            <View style={[styles.error, { marginTop: 10 }]}>
+              <Ionicons name="alert-circle" size={17} color={COLORS.accent} />
+              <Text style={styles.errorText}>{quote.message}</Text>
+            </View>
+          ) : null}
+          {fulfillment === 'delivery' ? (
+            <Field
+              label="ডেলিভারি ঠিকানা"
+              required
+              icon="location-outline"
+              value={address}
+              onChangeText={setAddress}
+              placeholder="বাসা, রোড, এলাকা, থানা"
+              multiline
+              style={{ marginTop: 14 }}
+              inputStyle={{ paddingVertical: 10 }}
+            />
+          ) : info?.pharmacy ? (
+            <View style={styles.pickupBox}>
+              <Ionicons name="location" size={16} color={COLORS.primary} />
+              <Text style={styles.pickupText}>
+                {info.pharmacy.name}
+                {info.pharmacy.address ? `\n${info.pharmacy.address}` : ''}
+              </Text>
+            </View>
+          ) : null}
+          <Field label="ফার্মেসির জন্য নোট" icon="chatbubble-ellipses-outline" value={note} onChangeText={(t) => setNote(t.slice(0, 500))} placeholder="ঐচ্ছিক, যেমন আসার আগে ফোন দিন" style={{ marginTop: 12 }} />
+        </Card>
+
+        <View style={styles.how}>
+          <Ionicons name="information-circle" size={18} color={COLORS.primaryDeep} />
+          <Text style={styles.howText}>
+            ফার্মেসি দেখে দাম জানাবে{fulfillment === 'delivery' && delivery ? ` (ডেলিভারি চার্জ ${taka(delivery)} সহ)` : ''}। আপনি অ্যাপে "দাম ঠিক আছে" চাপলে বা ফোনে রাজি হলে
+            অর্ডার কনফার্ম হবে। টাকা দেবেন ওষুধ হাতে পেয়ে।
           </Text>
         </View>
-        <View style={{ marginTop: 14 }}>
-          <SearchBox value={search} onChangeText={setSearch} placeholder="Search medicine or generic name" />
-        </View>
-      </PharmacyHeader>
-      <View style={styles.pad}>
-        {closed ? (
-          <View style={styles.closed}>
-            <Ionicons name="moon" size={18} color={COLORS.amber} />
-            <Text style={styles.closedText}>{info.message || 'Online ordering is closed right now.'} You can still look at medicines.</Text>
+
+        {error ? (
+          <View style={styles.error} accessibilityLiveRegion="polite">
+            <Ionicons name="alert-circle" size={17} color={COLORS.accent} />
+            <Text style={styles.errorText}>{error}</Text>
           </View>
         ) : null}
-        {catOptions.length > 1 ? <ChipRow options={catOptions} value={category} onChange={setCategory} /> : null}
-        <Text style={styles.count}>
-          {total} medicine{total === 1 ? '' : 's'} available
-        </Text>
-      </View>
-    </View>
-  );
 
-  return (
-    <View style={styles.root}>
-      <FlatList
-        data={isLoading || error ? [] : list}
-        keyExtractor={(m) => m.id}
-        ListHeaderComponent={header}
-        contentContainerStyle={{ paddingBottom: 130 + (cartCount ? 70 : 0) }}
-        refreshControl={<RefreshControl refreshing={isFetching && !isLoading} onRefresh={refetch} tintColor={COLORS.primary} />}
-        renderItem={({ item }) => <MedicineCard m={item} onAdd={() => setPicked(item)} disabled={closed} />}
-        ListEmptyComponent={
-          isLoading ? (
-            <LoadingState label="Loading medicines…" />
-          ) : error ? (
-            <View style={styles.pad}>
-              <ErrorState message={error.message} onRetry={refetch} />
-            </View>
-          ) : (
-            <View style={styles.empty}>
-              <Ionicons name="search" size={30} color={COLORS.slate300} />
-              <Text style={styles.emptyTitle}>No medicine found</Text>
-              <Text style={styles.emptyText}>Try another name. Not in stock? Call the pharmacy.</Text>
-            </View>
-          )
-        }
-        ListFooterComponent={
-          list.length < total ? (
-            <Pressable onPress={() => setLimit((l) => l + 30)} style={styles.more} accessibilityRole="button">
-              {isFetching ? <ActivityIndicator color={COLORS.primary} /> : <Text style={styles.moreText}>Show more medicines</Text>}
-            </Pressable>
-          ) : null
-        }
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+        <PrimaryButton
+          title={busy ? 'ছবি আপলোড হচ্ছে…' : 'অর্ডার পাঠান'}
+          icon="paper-plane"
+          onPress={submit}
+          loading={placing}
+          disabled={closed || busy || failed || empty || quoting || Boolean(outOfRange) || (needsPin && !spot)}
+          style={{ marginTop: 16 }}
+        />
+        {failed ? <Text style={styles.small}>যে ছবি আপলোড হয়নি সেটি আবার চেষ্টা করুন বা সরিয়ে দিন।</Text> : null}
+        {empty && !busy ? <Text style={styles.small}>ছবি দিন অথবা অন্তত একটি ওষুধের নাম লিখুন।</Text> : null}
+      </View>
+      <DeliveryLocationPicker
+        visible={mapOpen}
+        initial={spot}
+        onClose={() => setMapOpen(false)}
+        onPick={(p) => {
+          setMapOpen(false);
+          setSpot({ lat: p.lat, lng: p.lng });
+          if (p.address && address.trim().length < 5) setAddress(p.address);
+        }}
       />
-
-      {cartCount > 0 ? (
-        <Pressable
-          onPress={() => router.navigate('/customer/cart')}
-          style={({ pressed }) => [styles.cartBar, SHADOW.float, { bottom: Math.max(insets.bottom, 12) + 80 }, pressed && { opacity: 0.9 }]}
-          accessibilityRole="button"
-        >
-          <View style={styles.cartBarCount}>
-            <Text style={styles.cartBarCountText}>{cartCount}</Text>
-          </View>
-          <Text style={styles.cartBarText}>View cart</Text>
-          <Text style={styles.cartBarTotal}>{taka(cartTotal, 2)}</Text>
-          <Ionicons name="arrow-forward" size={18} color={COLORS.white} />
-        </Pressable>
-      ) : null}
-
-      <AddSheet medicine={picked} onClose={() => setPicked(null)} />
-    </View>
-  );
-}
-
-function MedicineCard({ m, onAdd, disabled }) {
-  const inCart = useSelector((s) => Object.values(s.cart.lines).filter((l) => l.medicineId === m.id).reduce((a, l) => a + l.quantity, 0));
-  return (
-    <View style={[styles.card, SHADOW.card]}>
-      <MedThumb uri={m.imageUrl} size={54} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={styles.medName} numberOfLines={1}>{m.name}</Text>
-        <Text style={styles.medGeneric} numberOfLines={1}>
-          {m.generic || m.category || ' '}
-        </Text>
-        <View style={styles.priceRow}>
-          <Text style={styles.price}>{taka(m.piecePrice, 2)}</Text>
-          <Text style={styles.per}>/{String(m.unit).toLowerCase()}</Text>
-          {m.perStrip > 1 ? (
-            <Text style={styles.stripPrice}>
-              {' '}· {taka(m.stripPrice, 2)}/{String(m.strip).toLowerCase()}
-            </Text>
-          ) : null}
-        </View>
-        {m.lowStock ? <Text style={styles.low}>Only a few left</Text> : null}
-      </View>
-      <Pressable
-        onPress={onAdd}
-        disabled={disabled}
-        style={({ pressed }) => [styles.addBtn, inCart > 0 && styles.addBtnOn, disabled && { opacity: 0.4 }, pressed && { transform: [{ scale: 0.94 }] }]}
-        accessibilityRole="button"
-        accessibilityLabel={`Add ${m.name}`}
-      >
-        {inCart > 0 ? <Text style={styles.addCount}>{inCart}</Text> : <Ionicons name="add" size={22} color={COLORS.white} />}
-      </Pressable>
-    </View>
-  );
-}
-
-/** Bottom sheet: choose piece or strip, and how many */
-function AddSheet({ medicine: m, onClose }) {
-  const dispatch = useDispatch();
-  const insets = useSafeAreaInsets();
-  const [unitType, setUnitType] = useState('piece');
-  const [qty, setQty] = useState(1);
-  useEffect(() => {
-    if (m) {
-      setUnitType(m.perStrip > 1 && m.available >= m.perStrip ? 'strip' : 'piece');
-      setQty(1);
-    }
-  }, [m]);
-  if (!m) return null;
-  const canStrip = m.perStrip > 1 && m.available >= m.perStrip;
-  const per = unitType === 'strip' ? m.perStrip : 1;
-  const max = Math.max(1, Math.floor(m.available / per));
-  const price = unitType === 'strip' ? m.stripPrice : m.piecePrice;
-  const add = () => {
-    dispatch(addToCart({ medicine: m, unitType, quantity: Math.min(qty, max) }));
-    onClose();
-  };
-  return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
-      <View style={[styles.sheet, { paddingBottom: insets.bottom + 18 }]}>
-        <View style={styles.grabber} />
-        <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-          <MedThumb uri={m.imageUrl} size={58} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.sheetName}>{m.name}</Text>
-            {m.generic ? <Text style={styles.medGeneric}>{m.generic}</Text> : null}
-            {m.dosage ? <Text style={styles.dosage}>{m.dosage}</Text> : null}
-          </View>
-        </View>
-
-        {canStrip ? (
-          <View style={styles.units}>
-            {[
-              { key: 'strip', label: `${m.strip} (${m.perStrip} ${String(m.unit).toLowerCase()})`, price: m.stripPrice },
-              { key: 'piece', label: `Single ${String(m.unit).toLowerCase()}`, price: m.piecePrice },
-            ].map((u) => {
-              const on = u.key === unitType;
-              return (
-                <Pressable
-                  key={u.key}
-                  onPress={() => {
-                    setUnitType(u.key);
-                    setQty(1);
-                  }}
-                  style={[styles.unit, on && styles.unitOn]}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: on }}
-                >
-                  <Ionicons name={on ? 'radio-button-on' : 'radio-button-off'} size={18} color={on ? COLORS.primary : COLORS.slate400} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.unitLabel}>{u.label}</Text>
-                    <Text style={styles.unitPrice}>{taka(u.price, 2)}</Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
-
-        <View style={styles.qtyRow}>
-          <View>
-            <Text style={styles.qtyLabel}>How many?</Text>
-            <Text style={styles.qtyHint}>
-              {max} {unitType === 'strip' ? String(m.strip).toLowerCase() : String(m.unit).toLowerCase()} available
-            </Text>
-          </View>
-          <Stepper value={qty} onChange={setQty} min={1} max={max} />
-        </View>
-
-        <PrimaryButton title={`Add to cart · ${taka(price * qty, 2)}`} icon="bag-add" onPress={add} style={{ marginTop: 18 }} />
-      </View>
-    </Modal>
+    </KeyboardAwareScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.paper },
-  pad: { paddingHorizontal: 18 },
-  branch: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
-  branchText: { flex: 1, color: COLORS.cream, fontSize: 12.5, fontWeight: '600' },
-  cartBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.white, alignItems: 'center', justifyContent: 'center' },
-  cartBadge: { position: 'absolute', top: -3, right: -3, minWidth: 19, height: 19, borderRadius: 10, paddingHorizontal: 4, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
-  cartBadgeText: { color: COLORS.white, fontSize: 10, fontWeight: '900' },
-  closed: { flexDirection: 'row', gap: 10, padding: 12, borderRadius: RADIUS.md, backgroundColor: COLORS.amberSoft, marginBottom: 12 },
-  closedText: { flex: 1, fontSize: 12.5, color: '#92400e', lineHeight: 18, fontWeight: '600' },
-  count: { fontSize: 12, color: COLORS.slate500, fontWeight: '700', marginTop: 12, marginBottom: 6 },
-  card: { marginHorizontal: 18, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: RADIUS.lg, backgroundColor: COLORS.white },
-  medName: { fontSize: 15, fontWeight: '800', color: COLORS.dark },
-  medGeneric: { fontSize: 12, color: COLORS.slate500, marginTop: 1 },
-  priceRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', marginTop: 5 },
-  price: { fontSize: 15, fontWeight: '900', color: COLORS.primaryDeep },
-  per: { fontSize: 11.5, color: COLORS.slate500 },
-  stripPrice: { fontSize: 11.5, color: COLORS.slate600, fontWeight: '700' },
-  low: { fontSize: 10.5, color: COLORS.amber, fontWeight: '800', marginTop: 3 },
-  addBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
-  addBtnOn: { backgroundColor: COLORS.primaryDeep },
-  addCount: { color: COLORS.white, fontWeight: '900', fontSize: 15 },
-  empty: { alignItems: 'center', paddingVertical: 50, gap: 6, paddingHorizontal: 30 },
-  emptyTitle: { fontSize: 15, fontWeight: '800', color: COLORS.dark },
-  emptyText: { fontSize: 12.5, color: COLORS.slate500, textAlign: 'center' },
-  more: { margin: 18, height: 46, borderRadius: 23, borderWidth: 1.5, borderColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
-  moreText: { color: COLORS.primary, fontWeight: '800', fontSize: 13.5 },
-  cartBar: { position: 'absolute', left: 22, right: 22, height: 56, borderRadius: 28, backgroundColor: COLORS.primaryDeep, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 },
-  cartBarCount: { minWidth: 28, height: 28, borderRadius: 14, backgroundColor: COLORS.white, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  cartBarCountText: { color: COLORS.primaryDeep, fontWeight: '900', fontSize: 13 },
-  cartBarText: { flex: 1, color: COLORS.white, fontWeight: '800', fontSize: 15 },
-  cartBarTotal: { color: COLORS.cream, fontWeight: '900', fontSize: 15 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)' },
-  sheet: { backgroundColor: COLORS.white, borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 20, paddingTop: 10 },
-  grabber: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: COLORS.slate200, marginBottom: 16 },
-  sheetName: { fontSize: 17, fontWeight: '900', color: COLORS.dark },
-  dosage: { fontSize: 11.5, color: COLORS.secondary, marginTop: 3, fontWeight: '600' },
-  units: { gap: 8, marginTop: 18 },
-  unit: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 16, borderWidth: 1.5, borderColor: COLORS.slate200 },
-  unitOn: { borderColor: COLORS.primary, backgroundColor: COLORS.primarySoft },
-  unitLabel: { fontSize: 13.5, fontWeight: '700', color: COLORS.dark },
-  unitPrice: { fontSize: 13, fontWeight: '900', color: COLORS.primaryDeep, marginTop: 1 },
-  qtyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 18 },
-  qtyLabel: { fontSize: 14, fontWeight: '800', color: COLORS.dark },
-  qtyHint: { fontSize: 11.5, color: COLORS.slate500, marginTop: 2 },
+  body: { paddingHorizontal: 18, marginTop: -6 },
+  headHint: { color: 'rgba(255,255,255,0.88)', fontSize: 12.5, marginTop: 6, lineHeight: 18, fontWeight: '600' },
+  photos: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 },
+  photo: { width: 92, height: 92, borderRadius: 14, overflow: 'hidden', backgroundColor: COLORS.slate100 },
+  pdf: { alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.secondarySoft, gap: 2 },
+  pdfText: { fontWeight: '900', color: COLORS.secondary, fontSize: 12 },
+  photoCover: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,61,28,0.55)', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  photoPct: { color: COLORS.white, fontSize: 11.5, fontWeight: '800' },
+  bar: { width: 64, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.3)', overflow: 'hidden' },
+  barFill: { height: 4, backgroundColor: COLORS.white },
+  okTick: { position: 'absolute', left: 6, bottom: 6, width: 20, height: 20, borderRadius: 10, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
+  photoX: { position: 'absolute', top: 5, right: 5, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(17,24,39,0.65)', alignItems: 'center', justifyContent: 'center' },
+  rxBtns: { flexDirection: 'row', gap: 8 },
+  rxBtn: { flex: 1, height: 46, borderRadius: 16, borderWidth: 1.5, borderColor: COLORS.secondarySoft, backgroundColor: '#F5F9FD', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  rxBtnText: { fontSize: 13, fontWeight: '800', color: COLORS.secondary },
+  row: { paddingVertical: 10 },
+  rowBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.slate200 },
+  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  rowNo: { width: 24, height: 24, borderRadius: 12, textAlign: 'center', lineHeight: 24, fontSize: 11.5, fontWeight: '900', color: COLORS.primaryDeep, backgroundColor: COLORS.primarySoft, overflow: 'hidden' },
+  rowInput: { flex: 1, height: 44, borderRadius: 12, borderWidth: 1.5, borderColor: COLORS.slate200, paddingHorizontal: 12, fontSize: 14.5, color: COLORS.dark, backgroundColor: COLORS.white },
+  rowBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, paddingLeft: 34, gap: 8 },
+  units: { flexDirection: 'row', gap: 5 },
+  unit: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 999, backgroundColor: COLORS.slate100 },
+  unitOn: { backgroundColor: COLORS.primary },
+  unitText: { fontSize: 12.5, fontWeight: '800', color: COLORS.slate600 },
+  unitTextOn: { color: COLORS.white },
+  addRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 8, height: 44, borderRadius: 14, borderWidth: 1.5, borderStyle: 'dashed', borderColor: COLORS.primary },
+  addRowText: { fontSize: 13.5, fontWeight: '800', color: COLORS.primary },
+  ways: { flexDirection: 'row', gap: 10 },
+  way: { flex: 1, padding: 12, borderRadius: 18, borderWidth: 1.5, borderColor: COLORS.slate200, gap: 3 },
+  wayOn: { borderColor: COLORS.primary, backgroundColor: COLORS.primarySoft },
+  wayTitle: { fontSize: 13.5, fontWeight: '800', color: COLORS.dark, marginTop: 4 },
+  waySub: { fontSize: 11.5, color: COLORS.slate500 },
+  mapBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14, padding: 12, borderRadius: 16, borderWidth: 1.5, borderColor: COLORS.slate200, borderStyle: 'dashed' },
+  mapBtnOn: { borderStyle: 'solid', borderColor: COLORS.primary, backgroundColor: COLORS.primarySoft },
+  mapBtnTitle: { fontSize: 13.5, fontWeight: '800', color: COLORS.dark },
+  mapBtnSub: { fontSize: 11.5, color: COLORS.slate500, marginTop: 1 },
+  pickupBox: { flexDirection: 'row', gap: 8, marginTop: 14, padding: 12, borderRadius: 14, backgroundColor: COLORS.slate50 },
+  pickupText: { flex: 1, fontSize: 12.5, color: COLORS.slate700, lineHeight: 18, fontWeight: '600' },
+  how: { flexDirection: 'row', gap: 8, marginTop: 14, padding: 12, borderRadius: RADIUS.md, backgroundColor: COLORS.primarySoft },
+  howText: { flex: 1, fontSize: 12.5, color: COLORS.primaryInk, lineHeight: 19, fontWeight: '600' },
+  error: { flexDirection: 'row', gap: 8, marginTop: 14, padding: 12, borderRadius: RADIUS.md, backgroundColor: COLORS.accentSoft },
+  errorText: { flex: 1, color: '#9f1239', fontSize: 13, fontWeight: '600', lineHeight: 18 },
+  small: { fontSize: 11.5, color: COLORS.slate400, textAlign: 'center', marginTop: 10 },
 });
