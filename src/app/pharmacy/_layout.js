@@ -9,8 +9,8 @@ import { COLORS } from '../../constants/theme';
 /** Pharmacy panel: bottom tabs + the Add medicine screen on top */
 export default function PharmacyLayout() {
   const dispatch = useDispatch();
-  // the owner can change this person's pages at any time: refresh them when the panel opens
-  const { data } = useGetPharmacyMeQuery(undefined, { refetchOnMountOrArgChange: 60, refetchOnFocus: true });
+  // keep staff permissions and pharmacy profile (name, address, phone, logo) always in sync
+  const { data } = useGetPharmacyMeQuery(undefined, { refetchOnMountOrArgChange: true, refetchOnFocus: true });
   useEffect(() => {
     if (!data?.user) return;
     const patch = { user: { role: data.user.role, name: data.user.name, permissions: data.user.permissions ?? null }, pharmacy: data.pharmacy || undefined };

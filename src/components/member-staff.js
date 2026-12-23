@@ -70,19 +70,49 @@ export function MemberBill({ quote: q, waiting, failed, onRetry, points, onPoint
         : q.memberReason === 'off'
           ? 'Member discount is switched off'
           : 'No member discount on these medicines';
+  const usingPoints = points > 0;
+  const projected = Math.max(0, num(q.points) - num(q.pointsUsed) + num(q.willEarn));
   return (
     <View style={styles.box}>
       <MemberLine points={q.points} />
-      <Text style={styles.note}>
-        {note}
-        {q.willEarn > 0 ? ` · earns ${q.willEarn} point${q.willEarn === 1 ? '' : 's'}` : ''}
-      </Text>
-      {q.maxPoints > 0 ? (
-        <PointsStepper value={points} max={q.maxPoints} step={rule.redeemPoints} onChange={onPoints} text="Use points" />
-      ) : rule.pointsEnabled && q.points > 0 ? (
-        <Text style={styles.note}>
-          Points can be used {rule.redeemPoints} at a time ({taka(rule.redeemAmount)} off).
-        </Text>
+      <View style={styles.earnRow}>
+        <Text style={[styles.note, { flex: 1 }]}>{note}</Text>
+        {rule.pointsEnabled ? (
+          <View style={styles.earnPill}>
+            <Text style={styles.earnPillText}>+{count(q.willEarn)} pt{q.willEarn === 1 ? '' : 's'}</Text>
+          </View>
+        ) : null}
+      </View>
+      {rule.pointsEnabled ? (
+        <View style={{ gap: 6, marginTop: 2 }}>
+          <Pressable
+            disabled={q.maxPoints <= 0}
+            onPress={() => onPoints(usingPoints ? 0 : Math.min(q.maxPoints, rule.redeemPoints || q.maxPoints))}
+            style={[styles.optRow, q.maxPoints <= 0 && { opacity: 0.55 }]}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: usingPoints && q.maxPoints > 0, disabled: q.maxPoints <= 0 }}
+          >
+            <Ionicons name={usingPoints && q.maxPoints > 0 ? 'checkbox' : 'square-outline'} size={20} color="#92400e" />
+            <Text style={[styles.optText, { flex: 1 }]}>Use coin / points? (default off)</Text>
+            {q.maxPoints <= 0 ? (
+              <Text style={styles.note}>{q.points > 0 ? `min ${rule.redeemPoints} pts` : '0 pts'}</Text>
+            ) : null}
+          </Pressable>
+          {q.maxPoints > 0 && usingPoints ? (
+            <PointsStepper value={points} max={q.maxPoints} step={rule.redeemPoints} onChange={onPoints} text={`Use (−${taka(q.pointsDiscount, 2)})`} />
+          ) : null}
+          {q.maxPoints <= 0 && q.points > 0 ? (
+            <Text style={styles.note}>
+              Points can be used {rule.redeemPoints} at a time ({taka(rule.redeemAmount)} off).
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+      {rule.pointsEnabled ? (
+        <View style={styles.balRow}>
+          <Text style={styles.balLabel}>{usingPoints ? `Deducts ${count(q.pointsUsed)} pts` : 'Not used (adds to balance)'}</Text>
+          <Text style={styles.balVal}>New: {count(projected)} pts</Text>
+        </View>
       ) : null}
     </View>
   );
@@ -105,6 +135,14 @@ const styles = StyleSheet.create({
   member: { flex: 1, fontSize: 13.5, fontWeight: '900', color: '#92400e' },
   points: { fontSize: 15, fontWeight: '900', color: '#92400e', fontVariant: ['tabular-nums'] },
   note: { fontSize: 12.5, lineHeight: 18, color: '#92400e' },
+  earnRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  earnPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: '#dcfce7' },
+  earnPillText: { fontSize: 11.5, fontWeight: '900', color: '#166534' },
+  optRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 2 },
+  optText: { fontSize: 13, fontWeight: '700', color: '#78350f' },
+  balRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, marginTop: 2, borderTopWidth: 1, borderTopColor: 'rgba(146,64,14,0.18)' },
+  balLabel: { fontSize: 11.5, color: COLORS.slate600, fontWeight: '600' },
+  balVal: { fontSize: 12.5, color: '#166534', fontWeight: '900', fontVariant: ['tabular-nums'] },
   retry: { fontSize: 13, fontWeight: '800', color: '#9f1239', textDecorationLine: 'underline' },
   wait: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
   waitText: { fontSize: 12.5, color: COLORS.slate500 },

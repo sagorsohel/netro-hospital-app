@@ -223,7 +223,7 @@ export default function NewOrderScreen() {
 
   return (
     <KeyboardAwareScrollView style={styles.root} contentContainerStyle={{ paddingBottom: 140 }} bottomOffset={120} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-      <PharmacyHeader height={170} subtitle={info?.pharmacy?.name || 'Netro Pharmacy'} title="অর্ডার করুন">
+      <PharmacyHeader height={170} subtitle={info?.pharmacy?.name || 'Pharmacy'} logoUrl={info?.pharmacy?.logoUrl} title="অর্ডার করুন">
         <Text style={styles.headHint}>প্রেসক্রিপশনের ছবি দিন বা ওষুধের নাম লিখুন — ফার্মেসি দাম জানিয়ে দেবে</Text>
       </PharmacyHeader>
       <View style={styles.body}>

@@ -3,6 +3,7 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useSelector } from 'react-redux';
 import { ChipRow, SearchBox, ErrorState, LoadingState } from '../../components/ui';
 import { OrderStatusChip } from '../../components/order-ui';
 import { useGetOnlineOrdersQuery } from '../../store/api/pharmacyApi';
@@ -23,6 +24,7 @@ function useDebounced(value, ms = 350) {
 export default function OnlineOrders() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const pharmacy = useSelector((s) => s.auth.pharmacy);
   const [search, setSearch] = useState('');
   const term = useDebounced(search.trim());
   const [status, setStatus] = useState('pending');
@@ -38,7 +40,7 @@ export default function OnlineOrders() {
         </Pressable>
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Online orders</Text>
-          <Text style={styles.sub}>From the Netro Pharmacy app</Text>
+          <Text style={styles.sub}>From the {pharmacy?.name || 'pharmacy'} app</Text>
         </View>
       </View>
       <View style={styles.filters}>

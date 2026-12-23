@@ -6,7 +6,7 @@ import { useFocusEffect } from 'expo-router';
 import { PharmacyHeader, PrimaryButton } from '../../../components/pharmacy-ui';
 import { ErrorState, LoadingState } from '../../../components/ui';
 import { OrderStatusChip } from '../../../components/order-ui';
-import { useApproveMyOrderMutation, useGetMyOrdersQuery, useReorderMyOrderMutation } from '../../../store/api/customerApi';
+import { useApproveMyOrderMutation, useGetMyOrdersQuery, useGetShopInfoQuery, useReorderMyOrderMutation } from '../../../store/api/customerApi';
 import { orderSummaryText, orderTime, timeLeft } from '../../../lib/pharmacy';
 import { taka } from '../../../lib/format';
 import { COLORS, RADIUS, SHADOW } from '../../../constants/theme';
@@ -15,6 +15,7 @@ import { COLORS, RADIUS, SHADOW } from '../../../constants/theme';
 export default function OrdersScreen() {
   const router = useRouter();
   const [tab, setTab] = useState('active');
+  const { data: shop } = useGetShopInfoQuery();
   const { data, isLoading, isFetching, error, refetch } = useGetMyOrdersQuery(
     { status: tab },
     { pollingInterval: tab === 'active' ? 5000 : 0, refetchOnFocus: true }
@@ -66,7 +67,12 @@ export default function OrdersScreen() {
         refreshControl={<RefreshControl refreshing={isFetching && !isLoading} onRefresh={refetch} tintColor={COLORS.primary} />}
         ListHeaderComponent={
           <View>
-            <PharmacyHeader height={196} subtitle="অর্ডার ট্র্যাক করুন" title="My orders">
+            <PharmacyHeader
+              height={196}
+              subtitle={shop?.pharmacy?.name || 'অর্ডার ট্র্যাক করুন'}
+              logoUrl={shop?.pharmacy?.logoUrl}
+              title="My orders"
+            >
               <View style={styles.tabs}>
                 {[
                   { key: 'active', label: 'Running' },
