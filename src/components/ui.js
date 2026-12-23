@@ -23,14 +23,14 @@ export function SectionTitle({ icon, title, hint, tone = COLORS.primary, right }
 }
 
 /** label on the left, value on the right; long values wrap */
-export function InfoRow({ icon, label, value, mono, last }) {
+export function InfoRow({ icon, label, value, mono, last, emptyText = 'Not added' }) {
   const empty = value === null || value === undefined || value === '';
   return (
     <View style={[styles.infoRow, !last && styles.infoDivider]}>
       {icon ? <Ionicons name={icon} size={16} color={COLORS.slate400} style={{ marginTop: 1 }} /> : null}
       <Text style={styles.infoLabel}>{label}</Text>
       <Text style={[styles.infoValue, mono && styles.mono, empty && styles.infoEmpty]} selectable>
-        {empty ? 'Not added' : String(value)}
+        {empty ? emptyText : String(value)}
       </Text>
     </View>
   );

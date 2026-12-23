@@ -147,6 +147,14 @@ export const pharmacyApi = baseApi.injectEndpoints({
       providesTags: ['PhSales'],
     }),
 
+    // member discount and points for a bill, worked out by the server
+    quoteMembership: builder.query({
+      query: (body) => ({ url: '/membership/quote', method: 'POST', body }),
+      transformResponse: (res) => res.data,
+      providesTags: ['PhCustomers'],
+      keepUnusedDataFor: 0,
+    }),
+
     createPharmacySale: builder.mutation({
       query: (body) => ({ url: '/pharmacy-invoices', method: 'POST', body }),
       invalidatesTags: ['PhSales', 'PhStock', 'PhCustomers'],
@@ -168,7 +176,7 @@ export const pharmacyApi = baseApi.injectEndpoints({
       providesTags: ['PhOrders'],
     }),
     updateOnlineOrderStatus: builder.mutation({
-      query: ({ id, status, reason }) => ({ url: `/online-orders/${id}/status`, method: 'PATCH', body: { status, reason } }),
+      query: ({ id, status, reason, usePoints }) => ({ url: `/online-orders/${id}/status`, method: 'PATCH', body: { status, reason, usePoints } }),
       invalidatesTags: ['PhOrders', 'PhStock', 'PhSales'],
     }),
     // prescription orders: "I'm working on it" (10 min; 409 when someone else has it, force takes over)
@@ -187,7 +195,7 @@ export const pharmacyApi = baseApi.injectEndpoints({
     }),
     // a phone call to the customer: outcome confirmed | no_answer | call_later | rejected
     logOnlineOrderCall: builder.mutation({
-      query: ({ id, outcome, note }) => ({ url: `/online-orders/${id}/call`, method: 'POST', body: { outcome, note } }),
+      query: ({ id, outcome, note, usePoints }) => ({ url: `/online-orders/${id}/call`, method: 'POST', body: { outcome, note, usePoints } }),
       invalidatesTags: ['PhOrders', 'PhStock'],
     }),
     // in-stock medicines with prices, for the bill
@@ -225,6 +233,7 @@ export const {
   useUploadPharmacyFileMutation,
   useFindPharmacyPatientsQuery,
   useAddPharmacyPatientMutation,
+  useQuoteMembershipQuery,
   useCreatePharmacySaleMutation,
   useGetPharmacySellersQuery,
   useGetPharmacySalesQuery,

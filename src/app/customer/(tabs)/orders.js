@@ -6,7 +6,7 @@ import { useFocusEffect } from 'expo-router';
 import { PharmacyHeader, PrimaryButton } from '../../../components/pharmacy-ui';
 import { ErrorState, LoadingState } from '../../../components/ui';
 import { OrderStatusChip } from '../../../components/order-ui';
-import { useApproveMyOrderMutation, useGetMyOrdersQuery } from '../../../store/api/customerApi';
+import { useApproveMyOrderMutation, useGetMyOrdersQuery, useReorderMyOrderMutation } from '../../../store/api/customerApi';
 import { orderSummaryText, orderTime, timeLeft } from '../../../lib/pharmacy';
 import { taka } from '../../../lib/format';
 import { COLORS, RADIUS, SHADOW } from '../../../constants/theme';
@@ -20,6 +20,7 @@ export default function OrdersScreen() {
     { pollingInterval: tab === 'active' ? 5000 : 0, refetchOnFocus: true }
   );
   const [approve] = useApproveMyOrderMutation();
+  const [reorder] = useReorderMyOrderMutation();
   const [busyId, setBusyId] = useState(null);
   const [msg, setMsg] = useState(null);
   useFocusEffect(
@@ -33,11 +34,24 @@ export default function OrdersScreen() {
     setMsg(null);
     setBusyId(o.id);
     try {
-      await approve(o.id).unwrap();
+      await approve({ id: o.id }).unwrap();
       setMsg({ ok: true, text: `#${o.orderNo} কনফার্ম হয়েছে! ফার্মেসি ওষুধ গুছিয়ে দিচ্ছে।` });
     } catch (e) {
       setMsg({ ok: false, text: e?.message || 'কনফার্ম করা যায়নি। আবার চেষ্টা করুন।' });
       refetch();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const orderAgain = async (o) => {
+    setMsg(null);
+    setBusyId(o.id);
+    try {
+      const res = await reorder(o.id).unwrap();
+      router.push({ pathname: '/customer/order/[id]', params: { id: res.data.id, placed: '1' } });
+    } catch (e) {
+      setMsg({ ok: false, text: e?.message || 'আবার অর্ডার করা যায়নি।' });
     } finally {
       setBusyId(null);
     }
@@ -123,6 +137,21 @@ export default function OrdersScreen() {
                   </View>
                 </View>
               ) : null}
+              {['completed', 'cancelled'].includes(o.status) ? (
+                <Pressable
+                  onPress={(e) => {
+                    e.stopPropagation?.();
+                    orderAgain(o);
+                  }}
+                  disabled={busyId !== null}
+                  style={[styles.againBtn, busyId !== null && { opacity: 0.6 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${o.orderNo} আবার অর্ডার করুন`}
+                >
+                  <Ionicons name="repeat" size={17} color={COLORS.primaryDeep} />
+                  <Text style={styles.againText}>{busyId === o.id ? 'অর্ডার হচ্ছে…' : 'আবার অর্ডার করুন'}</Text>
+                </Pressable>
+              ) : null}
               <View style={styles.cardBottom}>
                 <View style={styles.way}>
                   <Ionicons name={o.fulfillment === 'pickup' ? 'storefront-outline' : 'bicycle-outline'} size={14} color={COLORS.slate500} />
@@ -171,6 +200,8 @@ const styles = StyleSheet.create({
   confirmRow: { flexDirection: 'row', gap: 8 },
   confirmBtn: { flex: 1, height: 40, borderRadius: 20, backgroundColor: COLORS.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   confirmBtnText: { color: COLORS.white, fontSize: 12.5, fontWeight: '800' },
+  againBtn: { marginTop: 10, height: 42, borderRadius: 21, backgroundColor: COLORS.primarySoft, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  againText: { color: COLORS.primaryDeep, fontSize: 13.5, fontWeight: '800' },
   billBtn: { height: 40, paddingHorizontal: 14, borderRadius: 20, backgroundColor: COLORS.slate100, alignItems: 'center', justifyContent: 'center' },
   billBtnText: { color: COLORS.slate700, fontSize: 12.5, fontWeight: '800' },
   cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },

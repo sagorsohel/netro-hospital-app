@@ -7,6 +7,7 @@ import { useSelector } from 'react-redux';
 import { Card, ErrorState, LoadingState } from '../../../components/ui';
 import { PrimaryButton } from '../../../components/pharmacy-ui';
 import { useGetPharmacySaleQuery } from '../../../store/api/pharmacyApi';
+import { billDiscounts } from '../../../lib/pharmacy';
 import { getReceiptPaper, printReceipt, shareReceipt } from '../../../lib/receipt';
 import { taka, num, prettyDate } from '../../../lib/format';
 import { COLORS, SHADOW } from '../../../constants/theme';
@@ -104,7 +105,9 @@ export default function SaleMemo() {
 
           <Card style={{ marginTop: 12 }}>
             {row('Subtotal', taka(inv.subtotal, 2))}
-            {num(inv.discountAmount) > 0 && row('Discount', `− ${taka(inv.discountAmount, 2)}`, { color: COLORS.primary })}
+            {billDiscounts(inv).map((d) => (
+              <React.Fragment key={d.label}>{row(d.label, `− ${taka(d.amount, 2)}`, { color: COLORS.primary })}</React.Fragment>
+            ))}
             {num(inv.discountAmount) > 0 && inv.discountNote ? <Text style={styles.note}>Note: {inv.discountNote}</Text> : null}
             <View style={styles.totalBox}>
               <Text style={styles.totalLabel}>Net total</Text>
@@ -114,6 +117,8 @@ export default function SaleMemo() {
             {inv.cashReceived !== null && inv.cashReceived !== undefined && inv.cashReceived !== '' && row('Cash received', taka(inv.cashReceived, 2))}
             {num(inv.changeAmount) > 0 && row('Change returned', taka(inv.changeAmount, 2))}
             {due > 0 && row('Due (বাকি)', taka(due, 2), { color: COLORS.accent, fontWeight: '800' })}
+            {num(inv.pointsEarned) > 0 && row('Points earned', `+${inv.pointsEarned}`)}
+            {num(inv.pointsPending) > 0 && row('Points after the due is paid', String(inv.pointsPending))}
           </Card>
 
           {msg ? <Text style={styles.err}>{msg}</Text> : null}

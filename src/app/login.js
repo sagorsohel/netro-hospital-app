@@ -99,6 +99,19 @@ export default function LoginScreen() {
             return;
           }
         }
+        // 4) not a rider either: try shareholder login with phone + password
+        try {
+          const res = await login({ email: email.trim(), password }).unwrap();
+          if (res?.user?.role === 'shareholder') {
+            await dispatch(saveLogin({ kind: 'shareholder', token: res.token, user: res.user }));
+            return;
+          }
+        } catch (se) {
+          if (se?.status === 403) {
+            setError(se.message);
+            return;
+          }
+        }
       }
       if (/pharmacy id/i.test(msg) && !needPharmacyId) {
         // an older server could not find the pharmacy by itself: ask for the ID once

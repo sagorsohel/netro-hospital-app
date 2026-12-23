@@ -13,6 +13,7 @@ export const ALL_PHARMACY_PERMISSIONS = [
   'product_settings',
   'online_orders',
   'staff_sales',
+  'attendance',
 ];
 
 export const PERMISSION_LABELS = {
@@ -29,6 +30,7 @@ export const PERMISSION_LABELS = {
   product_settings: 'Product settings',
   online_orders: 'Online orders',
   staff_sales: 'Staff sales history',
+  attendance: 'Staff attendance report',
 };
 
 export const ROLE_LABELS = {
@@ -148,4 +150,16 @@ export const orderSummaryText = (o) => {
   if (o?.prescriptionCount) parts.push(`${o.prescriptionCount}টি প্রেসক্রিপশন ছবি`);
   if (asked.length) parts.push(asked.map((r) => r.name).join(', '));
   return parts.join(' · ');
+};
+
+const amount = (v) => Number(v) || 0;
+/** the discounts of a sale, one row each: member or staff discount, then points */
+export const billDiscounts = (inv) => {
+  const points = amount(inv?.pointsDiscount);
+  const member = amount(inv?.memberDiscount);
+  return [
+    { label: 'Member discount', amount: member },
+    { label: 'Discount', amount: Number((amount(inv?.discountAmount) - points - member).toFixed(2)) },
+    { label: `Points used (${inv?.pointsUsed || 0})`, amount: points },
+  ].filter((d) => d.amount > 0.004);
 };

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -78,6 +78,19 @@ export default function NewOrderScreen() {
     }, 400);
     return () => clearTimeout(t);
   }, [loaded, files, rows, fulfillment, address, note, spot, user?.id]);
+  // "আবার অর্ডার" on a medicine that is running out: put it on the list ({ add, qty, at } - at makes every tap new)
+  const { add, qty, at } = useLocalSearchParams();
+  const added = useRef(null);
+  useEffect(() => {
+    if (!loaded || !add || added.current === at) return;
+    added.current = at;
+    const name = String(add).slice(0, 120);
+    setRows((list) => {
+      const kept = list.filter((r) => r.name.trim());
+      if (kept.length >= MAX_ROWS || kept.some((r) => r.name.trim().toLowerCase() === name.trim().toLowerCase())) return list;
+      return [...kept, { ...emptyRow(), name, quantity: Math.max(1, Math.min(1000, Math.round(Number(qty)) || 1)), unit: 'piece' }];
+    });
+  }, [loaded, add, qty, at]);
   useEffect(() => () => Object.values(uploads.current).forEach((abort) => abort?.()), []);
 
   // ---- follow what the pharmacy offers

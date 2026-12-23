@@ -6,8 +6,9 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Card, ErrorState, LoadingState, SectionTitle } from '../../../components/ui';
 import { PrimaryButton } from '../../../components/pharmacy-ui';
 import { OrderItems, OrderStatusChip, OrderTracker, RequestedList } from '../../../components/order-ui';
+import { PointsUse } from '../../../components/member-ui';
 import { RxGallery } from '../../../components/rx-gallery';
-import { useApproveMyOrderMutation, useCancelMyOrderMutation, useGetMyOrderQuery } from '../../../store/api/customerApi';
+import { useApproveMyOrderMutation, useCancelMyOrderMutation, useGetMyOrderQuery, useReorderMyOrderMutation } from '../../../store/api/customerApi';
 import { ORDER_STATUS, orderTime, timeLeft } from '../../../lib/pharmacy';
 import { isPdf } from '../../../lib/config';
 import { taka } from '../../../lib/format';
@@ -29,6 +30,8 @@ export default function CustomerOrder() {
   }, [o?.status]);
   const [cancel, { isLoading: cancelling }] = useCancelMyOrderMutation();
   const [approve, { isLoading: approving }] = useApproveMyOrderMutation();
+  const [reorder, { isLoading: reordering }] = useReorderMyOrderMutation();
+  const [wantPoints, setWantPoints] = useState(0);
   const [asking, setAsking] = useState(false);
   const [msg, setMsg] = useState(null);
   const [, tick] = useState(0);
@@ -51,7 +54,7 @@ export default function CustomerOrder() {
   const doApprove = async () => {
     setMsg(null);
     try {
-      await approve(id).unwrap();
+      await approve({ id, usePoints: points }).unwrap();
       setMsg({ ok: true, text: 'ধন্যবাদ! অর্ডার কনফার্ম হয়েছে। ফার্মেসি ওষুধ গুছিয়ে দিচ্ছে।' });
     } catch (e) {
       setMsg({ ok: false, text: e?.message || 'কনফার্ম করা যায়নি। আবার চেষ্টা করুন।' });
@@ -59,6 +62,20 @@ export default function CustomerOrder() {
     }
   };
 
+  const orderAgain = async () => {
+    setMsg(null);
+    try {
+      const res = await reorder(id).unwrap();
+      router.replace({ pathname: '/customer/order/[id]', params: { id: res.data.id, placed: '1' } });
+    } catch (e) {
+      setMsg({ ok: false, text: e?.message || 'আবার অর্ডার করা যায়নি।' });
+    }
+  };
+
+  // points a member can use on this price
+  const offer = o?.status === 'priced' ? o.pointsOffer : null;
+  const points = Math.min(wantPoints, offer?.maxPoints || 0);
+  const pointsOff = offer?.step ? (points / offer.step) * offer.stepAmount : 0;
   const s = o ? ORDER_STATUS[o.status] || ORDER_STATUS.pending : null;
   const isRequest = o?.orderType === 'request';
   const left = o ? timeLeft(o.expiresAt) : null;
@@ -159,11 +176,19 @@ export default function CustomerOrder() {
               <OrderItems order={o} />
               {o.status === 'priced' ? (
                 <View style={{ marginTop: 14, gap: 10 }}>
-                  <PrimaryButton title={`দাম ঠিক আছে · ${taka(o.total, 0)}`} icon="checkmark-circle" onPress={doApprove} loading={approving} />
+                  {offer ? <PointsUse offer={offer} value={points} onChange={setWantPoints} /> : null}
+                  <PrimaryButton title={`দাম ঠিক আছে · ${taka(Number(o.total) - pointsOff, 0)}`} icon="checkmark-circle" onPress={doApprove} loading={approving} />
                   <Text style={styles.small}>টাকা দেবেন ওষুধ হাতে পেয়ে ({o.fulfillment === 'pickup' ? 'কাউন্টারে' : 'ডেলিভারির সময়'})।</Text>
                 </View>
               ) : null}
             </Card>
+          ) : null}
+
+          {['completed', 'cancelled'].includes(o.status) ? (
+            <View style={{ marginTop: 14, gap: 6 }}>
+              <PrimaryButton title="আবার অর্ডার করুন" icon="repeat" onPress={orderAgain} loading={reordering} />
+              <Text style={styles.small}>একই ওষুধ, একই ঠিকানা। ফার্মেসি আজকের দাম জানাবে, তারপর আপনি কনফার্ম করবেন।</Text>
+            </View>
           ) : null}
 
           {/* ---- what the customer sent */}

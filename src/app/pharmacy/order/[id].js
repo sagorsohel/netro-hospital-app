@@ -8,6 +8,7 @@ import { Card, ErrorState, LoadingState, SectionTitle } from '../../../component
 import { PrimaryButton } from '../../../components/pharmacy-ui';
 import { OrderItems, OrderStatusChip, OrderTracker, RequestedList } from '../../../components/order-ui';
 import { RxGallery } from '../../../components/rx-gallery';
+import { MemberLine, PointsStepper } from '../../../components/member-staff';
 import { BillEditor, lineProblems, linesFromItems, linesToPayload } from '../../../components/bill-editor';
 import {
   useAssignOrderRiderMutation,
@@ -52,6 +53,12 @@ export default function PharmacyOnlineOrder() {
   const [callSheet, setCallSheet] = useState(false);
   const [callNote, setCallNote] = useState('');
   const calling = useRef(false);
+  // points the customer asked to use, on the phone
+  const [usePoints, setUsePoints] = useState(0);
+  const offer = o?.status === 'priced' ? o.membership?.offer || null : null;
+  const points = Math.min(usePoints, offer?.maxPoints || 0);
+  const pointsOff = offer?.step ? (points / offer.step) * offer.stepAmount : 0;
+  const memberRule = o?.membership?.rule || null;
 
   const isRequest = o?.orderType === 'request';
   const editable = isRequest && ['pending', 'priced'].includes(o?.status);
@@ -63,7 +70,7 @@ export default function PharmacyOnlineOrder() {
   const go = async (status, why) => {
     setMsg(null);
     try {
-      const res = await update({ id, status, reason: why }).unwrap();
+      const res = await update({ id, status, reason: why, ...(status === 'confirmed' && points ? { usePoints: points } : {}) }).unwrap();
       say(true, res.message);
       setCancelling(false);
       setReason('');
@@ -128,7 +135,7 @@ export default function PharmacyOnlineOrder() {
   const sendCall = async (outcome) => {
     if (outcome === 'rejected' && !callNote.trim()) return say(false, 'কেন নেবেন না লিখুন (কাস্টমার দেখবেন)।');
     try {
-      const res = await logCall({ id, outcome, note: callNote.trim() || undefined }).unwrap();
+      const res = await logCall({ id, outcome, note: callNote.trim() || undefined, ...(outcome === 'confirmed' && points ? { usePoints: points } : {}) }).unwrap();
       setCallSheet(false);
       setCallNote('');
       say(true, res.message);
@@ -206,6 +213,11 @@ export default function PharmacyOnlineOrder() {
                 <Text style={styles.phone} selectable>
                   {o.phone}
                 </Text>
+                {o.membership?.isMember ? (
+                  <View style={styles.member}>
+                    <MemberLine points={o.member?.pointsBalance} percent={memberRule?.discountPercent} />
+                  </View>
+                ) : null}
                 {o.member?.memberCode ? <Text style={styles.sub}>{o.member.memberCode}</Text> : null}
               </View>
               <Pressable onPress={callCustomer} style={styles.callBtn} accessibilityLabel={`Call ${o.customerName}`}>
@@ -280,7 +292,7 @@ export default function PharmacyOnlineOrder() {
             />
             {dirty ? (
               <>
-                <BillEditor lines={lines} onChange={setLines} requested={o.requestedItems || []} deliveryCharge={o.deliveryCharge} />
+                <BillEditor lines={lines} onChange={setLines} requested={o.requestedItems || []} deliveryCharge={o.deliveryCharge} memberRule={memberRule} />
                 {o.status === 'priced' ? <Text style={styles.warn}>দাম পাঠানো হয়ে গেছে — বদলালে কাস্টমারকে আবার দাম পাঠাতে হবে।</Text> : null}
                 <View style={styles.editRow}>
                   <Pressable onPress={() => setLines(null)} style={[styles.cBtn, { backgroundColor: COLORS.slate100 }]}>
@@ -403,6 +415,12 @@ export default function PharmacyOnlineOrder() {
               ) : null}
               {isRequest && o.status === 'priced' && !dirty ? (
                 <>
+                  {offer?.maxPoints > 0 ? (
+                    <View style={styles.usePoints}>
+                      <PointsStepper value={points} max={offer.maxPoints} step={offer.step} onChange={setUsePoints} text={points ? `পয়েন্টে ${taka(pointsOff)} ছাড়` : 'পয়েন্ট ব্যবহার করবেন? আগে জিজ্ঞেস করুন'} />
+                      {points ? <Text style={styles.usePointsTotal}>কাস্টমার দেবেন {taka(Number(o.total) - pointsOff, 2)}</Text> : null}
+                    </View>
+                  ) : null}
                   <PrimaryButton title="অর্ডার কনফার্ম করুন" icon="checkmark-circle" onPress={() => go('confirmed')} loading={saving} />
                   <PrimaryButton title="কাস্টমারকে ফোন করুন" icon="call" tone={COLORS.secondary} onPress={callCustomer} />
                   <Pressable onPress={() => setCallSheet(true)} style={styles.outline} accessibilityRole="button">
@@ -413,7 +431,7 @@ export default function PharmacyOnlineOrder() {
               {!isRequest || !['pending', 'priced'].includes(o.status)
                 ? next.map((s) => <PrimaryButton key={s} title={ORDER_ACTION_LABEL[s] || ORDER_STATUS[s]?.label} icon={ORDER_STATUS[s]?.icon} onPress={() => go(s)} loading={saving} />)
                 : null}
-              {next.includes('completed') ? <Text style={styles.hint}>Delivered = medicines leave the stock and a sale invoice of {taka(o.subtotal, 2)} is made.</Text> : null}
+              {next.includes('completed') ? <Text style={styles.hint}>Delivered = medicines leave the stock and a sale invoice of {taka(Number(o.subtotal) - Number(o.memberDiscount || 0) - Number(o.pointsDiscount || 0), 2)} is made.</Text> : null}
               {canCancel ? (
                 <Pressable onPress={() => setCancelling(true)} style={styles.cancel} accessibilityRole="button">
                   <Text style={styles.cancelText}>Cancel order</Text>
@@ -436,7 +454,7 @@ export default function PharmacyOnlineOrder() {
           <View style={styles.grab} />
           <Text style={styles.sheetTitle}>কাস্টমার কী বললেন?</Text>
           <Text style={styles.sub}>
-            {o?.customerName} · {taka(o?.total, 0)}
+            {o?.customerName} · {taka(Number(o?.total) - pointsOff, 0)}
             {o?.callAttempts ? ` · আগে ${o.callAttempts} বার কল` : ''}
           </Text>
           <View style={styles.outcomes}>
@@ -477,6 +495,9 @@ const styles = StyleSheet.create({
   custRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   cust: { fontSize: 17, fontWeight: '900', color: COLORS.dark },
   phone: { fontSize: 19, fontWeight: '900', color: COLORS.secondary, marginTop: 2, letterSpacing: 0.5 },
+  member: { marginTop: 8, marginBottom: 2, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, backgroundColor: COLORS.amberSoft },
+  usePoints: { padding: 12, borderRadius: RADIUS.md, backgroundColor: COLORS.amberSoft },
+  usePointsTotal: { fontSize: 13, fontWeight: '800', color: '#92400e', marginTop: 8 },
   callBtn: { width: 52, height: 52, borderRadius: 26, backgroundColor: COLORS.secondary, alignItems: 'center', justifyContent: 'center' },
   where: { flexDirection: 'row', gap: 8, marginTop: 12, padding: 10, borderRadius: 12, backgroundColor: COLORS.slate50 },
   whereText: { flex: 1, fontSize: 13, color: COLORS.dark, fontWeight: '600', lineHeight: 19 },

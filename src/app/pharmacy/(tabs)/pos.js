@@ -5,6 +5,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useNavigation, useRouter } from 'expo-router';
 import { useSelector } from 'react-redux';
+import { skipToken } from '@reduxjs/toolkit/query';
+import { MemberBill } from '../../../components/member-staff';
 import { PharmacyHeader, NoAccess, Stepper, Field, PrimaryButton } from '../../../components/pharmacy-ui';
 import { Card, SectionTitle, ChipRow, Segmented } from '../../../components/ui';
 import {
@@ -12,6 +14,7 @@ import {
   useFindPharmacyPatientsQuery,
   useAddPharmacyPatientMutation,
   useCreatePharmacySaleMutation,
+  useQuoteMembershipQuery,
   useGetPharmacySellersQuery,
 } from '../../../store/api/pharmacyApi';
 import { userPermissions, phoneDigits, samePhone, expiryInfo, roleLabel } from '../../../lib/pharmacy';
@@ -201,8 +204,42 @@ export default function PharmacyPOS() {
   const askedDisc = discType === 'percent' ? (afterLine * num(discVal)) / 100 : num(discVal);
   const billDisc = round2(Math.min(askedDisc, maxBillDisc, afterLine));
   const billDiscCut = askedDisc > maxBillDisc + 0.001;
-  const totalDisc = round2(lineDisc + billDisc);
-  const total = round2(Math.max(0, gross - totalDisc));
+  // the staff's own discount (lines + bill). A member's discount does not add to it: the bigger one counts.
+  const manualDisc = round2(lineDisc + billDisc);
+
+  // ---------- member discount + points: the server works them out for the picked patient, or the new phone typed
+  const [redeemPoints, setRedeemPoints] = useState(0);
+  const newMemberPhone = !patient && mode === 'new' && digits.length >= 10 ? digits : '';
+  const quoteKey =
+    lines.length && (patient || newMemberPhone)
+      ? JSON.stringify({
+          ...(patient ? { customerId: patient.id } : { phone: newMemberPhone }),
+          items: lines.map((l) => ({
+            medicineId: l.medicineId,
+            quantity: l.quantity,
+            unitPrice: l.rate,
+            unitType: l.unitType,
+            piecePerPacket: l.piecePerPacket,
+            piecesDeducted: l.unitType === 'strip' ? l.quantity * l.piecePerPacket : l.quantity,
+          })),
+          manualDiscount: manualDisc,
+          redeemPoints,
+        })
+      : '';
+  const sentKey = useDebounced(quoteKey);
+  const quoteArgs = useMemo(() => (sentKey ? JSON.parse(sentKey) : skipToken), [sentKey]);
+  const { currentData: quoteData, isFetching: quoteFetching, error: quoteError, refetch: refetchQuote } = useQuoteMembershipQuery(quoteArgs);
+  const quoteWaiting = quoteKey !== '' && (quoteKey !== sentKey || quoteFetching);
+  const quote = quoteKey !== '' && !quoteWaiting && !quoteError ? quoteData : null;
+  const member = quote?.isMember ? quote : null;
+  // points no longer fit the bill (a line was removed, or they were spent elsewhere): start again from 0
+  useEffect(() => {
+    if (quoteError?.status === 400 && redeemPoints > 0) setRedeemPoints(0);
+  }, [quoteError, redeemPoints]);
+  useEffect(() => setRedeemPoints(0), [patient?.id, newMemberPhone]);
+
+  const totalDisc = member ? round2(member.discount + member.pointsDiscount) : manualDisc;
+  const total = member ? member.total : round2(Math.max(0, gross - manualDisc));
 
   // ---------- payment
   const [method, setMethod] = useState('Cash');
@@ -255,6 +292,7 @@ export default function PharmacyPOS() {
     setMode('existing');
     setDiscVal('');
     setDiscNote('');
+    setRedeemPoints(0);
     setPaidText('');
     setCashText('');
     setMethod('Cash');
@@ -266,6 +304,8 @@ export default function PharmacyPOS() {
     setError('');
     if (!lines.length) return setError('Add at least one medicine.');
     if (sellers.length && !sellerId) return setError('Choose who is selling (Seller).');
+    if (quoteWaiting) return setError('Checking the member discount. Press again in a moment.');
+    if (quoteKey && quoteError) return setError('Could not check the member discount. Press "Try again" in the member box, or remove the patient to sell without it.');
     if (cashShort) return setError(`Cash given is ${taka(-change, 2)} less than the amount paid.`);
     const isNew = !patient && mode === 'new' && digits.length >= 10;
     if (mode === 'new' && !patient && (newPhone || newName)) {
@@ -285,11 +325,13 @@ export default function PharmacyPOS() {
         phone: p?.phone || '01700000000',
         customerId: p?.id,
         memberId: p?.customerCode,
-        isMember: Boolean(p),
+        isMember: Boolean(member),
+        ...(member ? { applyMembership: true, redeemPoints: member.pointsUsed } : {}),
         subtotal: gross.toFixed(2),
-        discountAmount: totalDisc.toFixed(2),
-        discountPercentage: (gross > 0 ? (totalDisc / gross) * 100 : 0).toFixed(1),
-        discountNote: totalDisc > 0 && discNote.trim() ? discNote.trim() : undefined,
+        // for a member the server adds the member discount and points itself
+        discountAmount: manualDisc.toFixed(2),
+        discountPercentage: (gross > 0 ? (manualDisc / gross) * 100 : 0).toFixed(1),
+        discountNote: manualDisc > 0 && discNote.trim() ? discNote.trim() : undefined,
         grandTotal: total.toFixed(2),
         paidAmount: paid.toFixed(2),
         dueAmount: due.toFixed(2),
@@ -312,6 +354,8 @@ export default function PharmacyPOS() {
       setDone(res.data);
       if (autoPrint) doPrint(res.data, false);
     } catch (e) {
+      // the rules or the points changed meanwhile: get the new total
+      if (quoteKey && (e?.status === 409 || e?.status === 400)) refetchQuote();
       setError(e?.message || 'Could not save the sale.');
     }
   };
@@ -607,9 +651,11 @@ export default function PharmacyPOS() {
                 {billDiscCut ? `Limited to ${taka(maxBillDisc, 2)} (medicine discount limits)` : `Max bill discount ${taka(maxBillDisc, 2)}`}
               </Text>
             ) : null}
-            {(totalDisc > 0 || num(discVal) > 0) && (
+            {(manualDisc > 0 || num(discVal) > 0) && (
               <Field icon="create-outline" placeholder="Note for discount (e.g. regular patient)" value={discNote} onChangeText={setDiscNote} maxLength={300} style={{ marginTop: 10 }} />
             )}
+
+            {quoteKey ? <MemberBill quote={member} waiting={quoteWaiting} failed={Boolean(quoteError)} onRetry={refetchQuote} points={redeemPoints} onPoints={setRedeemPoints} /> : null}
 
             <Text style={[styles.formLabel, { marginTop: 14, marginBottom: 6 }]}>Pay by</Text>
             <ChipRow options={PAY_METHODS} value={method} onChange={setMethod} />
@@ -633,9 +679,15 @@ export default function PharmacyPOS() {
                 <Text style={styles.sumValue}>{taka(gross, 2)}</Text>
               </View>
               <View style={styles.sumRow}>
-                <Text style={styles.sumLabel}>Discount</Text>
-                <Text style={[styles.sumValue, totalDisc > 0 && { color: '#fcd34d' }]}>− {taka(totalDisc, 2)}</Text>
+                <Text style={styles.sumLabel}>{member?.memberApplied ? 'Member discount' : 'Discount'}</Text>
+                <Text style={[styles.sumValue, totalDisc > 0 && { color: '#fcd34d' }]}>− {taka(member ? member.discount : manualDisc, 2)}</Text>
               </View>
+              {member?.pointsDiscount > 0 && (
+                <View style={styles.sumRow}>
+                  <Text style={styles.sumLabel}>Points ({member.pointsUsed})</Text>
+                  <Text style={[styles.sumValue, { color: '#fcd34d' }]}>− {taka(member.pointsDiscount, 2)}</Text>
+                </View>
+              )}
               {due > 0 && (
                 <View style={styles.sumRow}>
                   <Text style={[styles.sumLabel, { color: '#fda4af' }]}>Due (বাকি)</Text>
@@ -719,6 +771,12 @@ export default function PharmacyPOS() {
               <View style={styles.doneRow}>
                 <Text style={[styles.doneLabel, { color: COLORS.accent }]}>Due</Text>
                 <Text style={[styles.doneValue, { color: COLORS.accent }]}>{taka(done?.dueAmount, 2)}</Text>
+              </View>
+            )}
+            {num(done?.pointsEarned) > 0 && (
+              <View style={styles.doneRow}>
+                <Text style={styles.doneLabel}>Points earned</Text>
+                <Text style={styles.doneValue}>+{done.pointsEarned}</Text>
               </View>
             )}
             {num(done?.changeAmount) > 0 && (

@@ -28,7 +28,7 @@ const baseQuery = async (args, api, extra) => {
     if (status === 'FETCH_ERROR' || status === 'TIMEOUT_ERROR') {
       message = 'Cannot reach the Netro server. Check your internet connection and try again.';
     }
-    result.error = { ...result.error, code: data?.code, message: message || 'Something went wrong. Please try again.' };
+    result.error = { ...result.error, code: data?.code ?? data?.errors?.[0]?.code, message: message || 'Something went wrong. Please try again.' };
   }
   return result;
 };
@@ -36,6 +36,6 @@ const baseQuery = async (args, api, extra) => {
 export const baseApi = createApi({
   reducerPath: 'api',
   baseQuery,
-  tagTypes: ['Me', 'Shareholder', 'Hospital', 'PhMe', 'PhStock', 'PhSales', 'PhCustomers', 'PhSettings', 'PhOrders', 'CuMe', 'CuShop', 'CuOrders', 'CuReminders', 'RiderOrders', 'RiderCash'],
+  tagTypes: ['Me', 'Shareholder', 'Hospital', 'PhMe', 'PhStock', 'PhSales', 'PhCustomers', 'PhSettings', 'PhOrders', 'CuMe', 'CuShop', 'CuOrders', 'CuReminders', 'CuPoints', 'RiderOrders', 'RiderCash'],
   endpoints: () => ({}),
 });

@@ -38,6 +38,7 @@ export default function CustomerLayout() {
     if (!pushSupported) return undefined;
     const sub = Notifications.addNotificationReceivedListener((n) => {
       const d = n?.request?.content?.data;
+      if (d?.type === 'points') dispatch(baseApi.util.invalidateTags(['CuMe', 'CuPoints']));
       if (d?.type === 'order_status' || d?.orderId) {
         dispatch(baseApi.util.invalidateTags(['CuOrders']));
         if (d?.status === 'priced') setDismissedId(null);
@@ -58,6 +59,7 @@ export default function CustomerLayout() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: COLORS.paper } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="order/[id]" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="points" options={{ animation: 'slide_from_right' }} />
       </Stack>
 
       {showBanner ? (

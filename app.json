@@ -11,7 +11,10 @@
       "bundleIdentifier": "com.sagorsohel.netroapp",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSLocationWhenInUseUsageDescription": "Netro Pharmacy uses your location to find your delivery address and work out the delivery charge."
+        "NSLocationWhenInUseUsageDescription": "Netro Pharmacy uses your location to find your delivery address and work out the delivery charge, and to check that you are at the pharmacy (on its Wi-Fi) when you mark staff attendance."
+      },
+      "entitlements": {
+        "com.apple.developer.networking.wifi-info": true
       }
     },
     "android": {
@@ -25,6 +28,7 @@
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.POST_NOTIFICATIONS",
+        "android.permission.SCHEDULE_EXACT_ALARM",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
       ],
@@ -70,7 +74,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Netro Pharmacy uses your location to find your delivery address and work out the delivery charge."
+          "locationWhenInUsePermission": "Netro Pharmacy uses your location to find your delivery address and work out the delivery charge, and to check that you are at the pharmacy (on its Wi-Fi) when you mark staff attendance."
         }
       ]
     ],

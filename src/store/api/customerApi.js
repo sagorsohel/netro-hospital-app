@@ -36,6 +36,24 @@ export const customerApi = baseApi.injectEndpoints({
       query: (body) => ({ url: '/customer-auth/me', method: 'PUT', body }),
       invalidatesTags: ['CuMe'],
     }),
+    // profile photo: asset from the image picker / lib/prescription-upload.js preparePrescriptionFile
+    uploadCustomerPhoto: builder.mutation({
+      query: (a) => {
+        const form = new FormData();
+        form.append('file', a.file || { uri: a.uri, name: a.name || 'photo.jpg', type: a.type || 'image/jpeg' });
+        return { url: '/customer-auth/photo', method: 'POST', body: form, timeout: 60000 };
+      },
+      invalidatesTags: ['CuMe'],
+    }),
+    removeCustomerPhoto: builder.mutation({
+      query: () => ({ url: '/customer-auth/photo', method: 'DELETE' }),
+      invalidatesTags: ['CuMe'],
+    }),
+    // -> { data: { isMember, points, worth, rule, history }, pagination }
+    getMyPoints: builder.query({
+      query: ({ page = 1 } = {}) => ({ url: '/shop/points', params: { page } }),
+      providesTags: ['CuPoints'],
+    }),
     customerChangePassword: builder.mutation({
       query: (body) => ({ url: '/customer-auth/change-password', method: 'POST', body }),
     }),
@@ -80,18 +98,37 @@ export const customerApi = baseApi.injectEndpoints({
     }),
     // the customer agrees to the price the pharmacy set ("দাম ঠিক আছে") -> order confirmed
     approveMyOrder: builder.mutation({
-      query: (id) => ({ url: `/shop/orders/${id}/approve`, method: 'POST' }),
-      invalidatesTags: ['CuOrders'],
+      // usePoints: points a member uses on this bill (whole steps, see order.pointsOffer)
+      query: ({ id, usePoints = 0 }) => ({ url: `/shop/orders/${id}/approve`, method: 'POST', body: usePoints ? { usePoints } : {} }),
+      invalidatesTags: ['CuOrders', 'CuMe', 'CuPoints'],
+    }),
+    // the same medicines again: makes a new order, the pharmacy sets today's price
+    reorderMyOrder: builder.mutation({
+      query: (id) => ({ url: `/shop/orders/${id}/reorder`, method: 'POST' }),
+      invalidatesTags: ['CuOrders', 'CuShop'],
     }),
     cancelMyOrder: builder.mutation({
       query: ({ id, reason }) => ({ url: `/shop/orders/${id}/cancel`, method: 'POST', body: { reason } }),
-      invalidatesTags: ['CuOrders'],
+      invalidatesTags: ['CuOrders', 'CuMe', 'CuPoints'],
     }),
     // medicine reminders set by the main branch -> { version, today, pharmacy, reminders }
     getMyReminders: builder.query({
       query: () => '/shop/reminders',
       transformResponse: (res) => res.data,
       providesTags: ['CuReminders'],
+    }),
+    // the customer's own medicine times; on one from the pharmacy only times, pause and pieces can change
+    addMyReminder: builder.mutation({
+      query: (body) => ({ url: '/shop/reminders', method: 'POST', body }),
+      invalidatesTags: ['CuReminders'],
+    }),
+    updateMyReminder: builder.mutation({
+      query: ({ id, ...body }) => ({ url: `/shop/reminders/${id}`, method: 'PUT', body }),
+      invalidatesTags: ['CuReminders'],
+    }),
+    deleteMyReminder: builder.mutation({
+      query: (id) => ({ url: `/shop/reminders/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['CuReminders'],
     }),
     // prescription photo / PDF (private) -> { publicId, kind, previewUrl }
     // (the order screen uploads with lib/prescription-upload.js to show progress; this one is kept for simple use)
@@ -114,15 +151,22 @@ export const {
   useCustomerRegisterMutation,
   useGetCustomerMeQuery,
   useUpdateCustomerMeMutation,
+  useUploadCustomerPhotoMutation,
+  useRemoveCustomerPhotoMutation,
+  useGetMyPointsQuery,
   useCustomerChangePasswordMutation,
   useGetShopInfoQuery,
   usePlaceOrderMutation,
   useGetMyOrdersQuery,
   useGetMyOrderQuery,
   useApproveMyOrderMutation,
+  useReorderMyOrderMutation,
   useCancelMyOrderMutation,
   useUploadPrescriptionMutation,
   useGetMyRemindersQuery,
+  useAddMyReminderMutation,
+  useUpdateMyReminderMutation,
+  useDeleteMyReminderMutation,
   useGetDeliveryQuoteMutation,
   useLazyGeoSearchQuery,
   useLazyGeoReverseQuery,

@@ -81,6 +81,22 @@ export async function alarmPermission(ask = false) {
   }
 }
 
+/**
+ * Android 12+: may this phone ring at the exact minute? Without it the alarm can come some minutes late.
+ * ask = opens the phone's "Alarms & reminders" setting. Resolves true / false.
+ */
+export async function exactAlarmAllowed(ask = false) {
+  if (Platform.OS !== 'android') return true;
+  try {
+    let { status } = await Notifications.getExactAlarmPermissionsAsync();
+    if (status !== 'granted' && ask) ({ status } = await Notifications.requestExactAlarmPermissionsAsync());
+    return status === 'granted';
+  } catch {
+    // an older build of the app without the permission: nothing to ask for
+    return true;
+  }
+}
+
 const post = (authToken, path, body) =>
   fetch(`${API_URL}${path}`, {
     method: 'POST',
@@ -139,7 +155,8 @@ export function syncReminders(authToken, { ask = false } = {}) {
             priority: Notifications.AndroidNotificationPriority.MAX,
             data: { kind: 'medicine', date: ymd, time, ids: meds.map((m) => m.id), url: '/customer/reminders' },
           },
-          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: MEDICINE_CHANNEL },
+          // alarmClock: the phone's battery saver can't delay it (falls back to a normal one without the permission)
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: MEDICINE_CHANNEL, delivery: 'alarmClock' },
         });
         scheduled += 1;
       }
@@ -151,6 +168,12 @@ export function syncReminders(authToken, { ask = false } = {}) {
     running = null;
   });
   return running;
+}
+
+/** after the list was changed on this phone: a sync that is already running may still have the old list */
+export async function resyncReminders(authToken) {
+  if (running) await running.catch(() => null);
+  return syncReminders(authToken);
 }
 
 /** stop all medicine alarms on this phone (logout) */

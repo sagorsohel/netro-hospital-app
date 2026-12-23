@@ -2,6 +2,7 @@ import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ORDER_STATUS, orderSteps, orderTime, rxUnitLabel } from '../lib/pharmacy';
+import { scheduleText } from './schedule-editor';
 import { taka } from '../lib/format';
 import { fileUrl } from '../lib/config';
 import { COLORS, RADIUS } from '../constants/theme';
@@ -84,6 +85,7 @@ export function OrderItems({ order }) {
                 {it.quantity} {it.lineType === 'custom' ? it.unitLabel || 'pc' : it.unitType === 'strip' ? 'strip' : 'pc'} × {taka(it.unitPrice, 2)}
                 {it.generic ? ` · ${it.generic}` : ''}
               </Text>
+              {it.schedule?.times?.length ? <Text style={styles.itemSub}>⏰ {scheduleText(it.schedule)}</Text> : null}
             </View>
             <Text style={styles.itemTotal}>{taka(it.totalPrice, 2)}</Text>
           </View>
@@ -94,6 +96,18 @@ export function OrderItems({ order }) {
           <Text style={styles.sumLabel}>Medicines</Text>
           <Text style={styles.sumValue}>{taka(order.subtotal, 2)}</Text>
         </View>
+        {Number(order.memberDiscount) > 0 ? (
+          <View style={styles.sumRow}>
+            <Text style={styles.sumOff}>মেম্বার ছাড়</Text>
+            <Text style={styles.sumOff}>−{taka(order.memberDiscount, 2)}</Text>
+          </View>
+        ) : null}
+        {Number(order.pointsDiscount) > 0 ? (
+          <View style={styles.sumRow}>
+            <Text style={styles.sumOff}>পয়েন্ট ব্যবহার ({order.pointsUsed})</Text>
+            <Text style={styles.sumOff}>−{taka(order.pointsDiscount, 2)}</Text>
+          </View>
+        ) : null}
         {Number(order.deliveryCharge) > 0 ? (
           <View style={styles.sumRow}>
             <Text style={styles.sumLabel}>Delivery charge</Text>
@@ -104,6 +118,7 @@ export function OrderItems({ order }) {
           <Text style={styles.totalLabel}>Total · {order.paymentMethod || 'Cash on delivery'}</Text>
           <Text style={styles.totalValue}>{taka(order.total, 2)}</Text>
         </View>
+        {Number(order.pointsEarned) > 0 ? <Text style={styles.earned}>এই অর্ডারে {order.pointsEarned} পয়েন্ট পাওয়া গেছে</Text> : null}
       </View>
     </View>
   );
@@ -170,6 +185,8 @@ const styles = StyleSheet.create({
   sumRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   sumLabel: { fontSize: 12.5, color: COLORS.slate500 },
   sumValue: { fontSize: 13, fontWeight: '700', color: COLORS.dark, fontVariant: ['tabular-nums'] },
+  sumOff: { fontSize: 12.5, fontWeight: '800', color: COLORS.primary, fontVariant: ['tabular-nums'] },
+  earned: { fontSize: 12, fontWeight: '700', color: '#92400e', marginTop: 4 },
   totalLabel: { fontSize: 13, fontWeight: '800', color: COLORS.dark, flex: 1 },
   totalValue: { fontSize: 18, fontWeight: '900', color: COLORS.primaryDeep, fontVariant: ['tabular-nums'] },
 });

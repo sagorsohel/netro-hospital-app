@@ -6,6 +6,8 @@ import { Stepper, PrimaryButton } from './pharmacy-ui';
 import { useLazySearchOrderMedicinesQuery } from '../store/api/pharmacyApi';
 import { rxUnitLabel } from '../lib/pharmacy';
 import { taka } from '../lib/format';
+import { memberDiscountPreview } from './member-staff';
+import { ScheduleEditor } from './schedule-editor';
 import { COLORS, RADIUS } from '../constants/theme';
 
 /**
@@ -41,21 +43,40 @@ export const linesFromItems = (items = []) =>
       available: null,
       unitLabel: i.unitLabel || 'Piece',
       unitPrice: type === 'custom' ? String(i.unitPrice ?? '') : '',
-      costPrice: type === 'custom' && i.costPrice ? String(i.costPrice) : '',
+      // buying price per unit as saved (stock lines: from the inventory unless staff typed one)
+      costPrice: num(i.costPrice) > 0 ? String(i.costPrice) : '',
+      pieceCost: i.unitType === 'strip' ? num(i.costPrice) / per : num(i.costPrice),
+      stripCost: i.unitType === 'strip' ? num(i.costPrice) : num(i.costPrice) * per,
       note: i.note || '',
+      // highest member discount % of this medicine (null = no limit)
+      maxPercent: i.maxDiscountPercent ?? null,
+      schedule: i.schedule || null,
     };
   });
 
+/** buying price per unit: typed, else the inventory's for stock lines */
+export const lineCost = (l) =>
+  l.type === 'unavailable' ? 0 : l.costPrice !== '' && l.costPrice !== undefined ? num(l.costPrice) : l.type === 'stock' ? num(l.unitType === 'strip' ? l.stripCost : l.pieceCost) : 0;
+export const lineCostTotal = (l) => (l.type === 'unavailable' ? 0 : lineCost(l) * num(l.quantity));
+
 export const linePrice = (l) => (l.type === 'stock' ? (l.unitType === 'strip' ? l.stripPrice : l.piecePrice) : l.type === 'custom' ? num(l.unitPrice) : 0);
 export const lineTotal = (l) => (l.type === 'unavailable' ? 0 : linePrice(l) * num(l.quantity));
+
+/** member discount on the bill being written (the server works it out again on save) */
+export const memberDiscountOf = (lines, rule) =>
+  memberDiscountPreview(
+    lines.filter((l) => lineTotal(l) > 0).map((l) => ({ gross: Number(lineTotal(l).toFixed(2)), maxPercent: l.maxPercent === null || l.maxPercent === undefined ? null : num(l.maxPercent), cost: lineCostTotal(l) })),
+    rule
+  );
+const withSchedule = (l) => (l.schedule?.times.length ? { schedule: l.schedule } : {});
 
 /** editor lines -> PUT /online-orders/:id/items body lines */
 export const linesToPayload = (lines) =>
   lines.map((l) =>
     l.type === 'stock'
-      ? { medicineId: l.medicineId, unitType: l.unitType, quantity: num(l.quantity) }
+      ? { medicineId: l.medicineId, unitType: l.unitType, quantity: num(l.quantity), ...(l.costPrice === '' || l.costPrice === undefined ? {} : { costPrice: num(l.costPrice) }), ...withSchedule(l) }
       : l.type === 'custom'
-        ? { custom: true, name: l.name.trim(), quantity: num(l.quantity), unitLabel: l.unitLabel || 'Piece', unitPrice: num(l.unitPrice), costPrice: l.costPrice === '' ? undefined : num(l.costPrice) }
+        ? { custom: true, name: l.name.trim(), quantity: num(l.quantity), unitLabel: l.unitLabel || 'Piece', unitPrice: num(l.unitPrice), costPrice: l.costPrice === '' ? undefined : num(l.costPrice), ...withSchedule(l) }
         : { unavailable: true, name: l.name.trim(), quantity: num(l.quantity) || undefined, note: l.note?.trim() || undefined }
   );
 
@@ -64,6 +85,7 @@ export const lineProblems = (lines) => {
   const out = [];
   lines.forEach((l, i) => {
     if (l.name.trim().length < 2) out.push(`লাইন ${i + 1}: ওষুধের নাম লিখুন`);
+    if (l.type !== 'unavailable' && l.schedule && !l.schedule.times.length) out.push(`${l.name || `লাইন ${i + 1}`}: কখন খাবেন বাছুন, না হলে খাওয়ার সময় সরান`);
     if (l.type === 'custom' && !(num(l.unitPrice) > 0)) out.push(`${l.name || `লাইন ${i + 1}`}: দাম লিখুন`);
     if (l.type === 'stock' && l.available !== null && l.available !== undefined && num(l.quantity) * (l.unitType === 'strip' ? l.perStrip : 1) > l.available) {
       out.push(`${l.name}: স্টকে আছে ${l.available} পিস`);
@@ -72,12 +94,15 @@ export const lineProblems = (lines) => {
   return out;
 };
 
-export function BillEditor({ lines, onChange, requested = [], deliveryCharge = 0, disabled }) {
+export function BillEditor({ lines, onChange, requested = [], deliveryCharge = 0, memberRule, disabled }) {
   const [searchFor, setSearchFor] = useState(null); // query text or ''
   const set = (key, patch) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const remove = (key) => onChange(lines.filter((l) => l.key !== key));
   const add = (line) => onChange([...lines, { key: k(), quantity: 1, unitType: 'piece', perStrip: 1, unitLabel: 'Piece', unitPrice: '', costPrice: '', note: '', ...line }]);
   const subtotal = lines.reduce((a, l) => a + lineTotal(l), 0);
+  const cost = lines.reduce((a, l) => a + lineCostTotal(l), 0);
+  const memberDiscount = memberDiscountOf(lines, memberRule);
+  const profit = subtotal - memberDiscount - cost;
   const billedNames = new Set(lines.map((l) => l.name.trim().toLowerCase()));
 
   return (
@@ -127,7 +152,13 @@ export function BillEditor({ lines, onChange, requested = [], deliveryCharge = 0
                 l.perStrip > 1 ? (
                   <View style={styles.units}>
                     {['piece', 'strip'].map((u) => (
-                      <Pressable key={u} disabled={disabled} onPress={() => set(l.key, { unitType: u })} style={[styles.unit, l.unitType === u && styles.unitOn]}>
+                      <Pressable
+                        key={u}
+                        disabled={disabled}
+                        onPress={() => {
+                          const auto = u === 'strip' ? l.stripCost : l.pieceCost;
+                          set(l.key, { unitType: u, costPrice: num(auto) > 0 ? String(Number(num(auto).toFixed(2))) : '' });
+                        }} style={[styles.unit, l.unitType === u && styles.unitOn]}>
                         <Text style={[styles.unitText, l.unitType === u && { color: COLORS.white }]}>{u === 'strip' ? `পাতা (${l.perStrip})` : 'পিস'}</Text>
                       </Pressable>
                     ))}
@@ -152,7 +183,29 @@ export function BillEditor({ lines, onChange, requested = [], deliveryCharge = 0
                 <TextInput value={l.costPrice} editable={!disabled} onChangeText={(t) => set(l.key, { costPrice: t.replace(/[^0-9.]/g, '') })} keyboardType="decimal-pad" placeholder="৳" placeholderTextColor={COLORS.slate400} style={styles.input} />
               </View>
             </View>
+          ) : l.type === 'stock' ? (
+            <View style={styles.priceRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>কেনার দাম (প্রতি {l.unitType === 'strip' ? 'পাতা' : 'পিস'})</Text>
+                <TextInput
+                  value={l.costPrice}
+                  editable={!disabled}
+                  onChangeText={(t) => set(l.key, { costPrice: t.replace(/[^0-9.]/g, '') })}
+                  keyboardType="decimal-pad"
+                  placeholder={num(l.unitType === 'strip' ? l.stripCost : l.pieceCost) > 0 ? `স্টক থেকে ${taka(l.unitType === 'strip' ? l.stripCost : l.pieceCost, 2)}` : '৳'}
+                  placeholderTextColor={COLORS.slate400}
+                  style={styles.input}
+                />
+              </View>
+              <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+                <Text style={[styles.meta, { color: linePrice(l) - lineCost(l) < 0 ? COLORS.accent : COLORS.primary }]}>
+                  {linePrice(l) - lineCost(l) < 0 ? 'ক্ষতি' : 'লাভ'} {taka(Math.abs(lineTotal(l) - lineCostTotal(l)), 2)}
+                </Text>
+              </View>
+            </View>
           ) : null}
+
+          {l.type !== 'unavailable' ? <ScheduleEditor value={l.schedule || null} disabled={disabled} onChange={(schedule) => set(l.key, { schedule })} /> : null}
 
           <View style={styles.lineBottom}>
             {l.type !== 'unavailable' ? (
@@ -193,10 +246,14 @@ export function BillEditor({ lines, onChange, requested = [], deliveryCharge = 0
 
       <View style={styles.sum}>
         <Row label="ওষুধ" value={taka(subtotal, 2)} />
+        {memberDiscount > 0 ? <Row label="মেম্বার ছাড়" value={`−${taka(memberDiscount, 2)}`} /> : null}
+        {memberRule?.discountPercent > 0 && subtotal > 0 && subtotal < memberRule.minOrderAmount ? <Text style={styles.sumLabel}>{taka(memberRule.minOrderAmount)} হলে মেম্বার ছাড় শুরু হবে</Text> : null}
+        {cost > 0 ? <Row label="কেনার দাম" value={taka(cost, 2)} /> : null}
+        {cost > 0 ? <Row label={profit < 0 ? 'ক্ষতি (ওষুধে)' : 'লাভ (ওষুধে)'} value={taka(Math.abs(profit), 2)} /> : null}
         {num(deliveryCharge) > 0 ? <Row label="ডেলিভারি চার্জ" value={taka(deliveryCharge, 2)} /> : null}
         <View style={[styles.sumRow, { marginTop: 4 }]}>
           <Text style={styles.sumTotalLabel}>মোট</Text>
-          <Text style={styles.sumTotal}>{taka(subtotal + num(deliveryCharge), 2)}</Text>
+          <Text style={styles.sumTotal}>{taka(subtotal - memberDiscount + num(deliveryCharge), 2)}</Text>
         </View>
       </View>
 
@@ -213,7 +270,11 @@ export function BillEditor({ lines, onChange, requested = [], deliveryCharge = 0
             perStrip: m.perStrip,
             piecePrice: m.piecePrice,
             stripPrice: m.stripPrice,
+            pieceCost: num(m.pieceCost),
+            stripCost: num(m.stripCost),
+            costPrice: num(m.perStrip > 1 ? m.stripCost : m.pieceCost) > 0 ? String(num(m.perStrip > 1 ? m.stripCost : m.pieceCost)) : '',
             available: m.available,
+            maxPercent: m.maxDiscountPercent ?? null,
           });
           setSearchFor(null);
         }}

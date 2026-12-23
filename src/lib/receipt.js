@@ -2,6 +2,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
 import { storage } from './storage';
+import { billDiscounts } from './pharmacy';
 
 /**
  * Cash memo for a POS / thermal printer (80mm or 58mm roll) — same layout as the
@@ -107,7 +108,7 @@ export const receiptHtml = (invoice, pharmacy, paper = '80') => {
   <div class="dash"></div>
   <table>
     ${row(`Subtotal <span class="small">(${items.length} item${items.length === 1 ? '' : 's'}, ${qtyTotal} qty)</span>`, tk(subtotal))}
-    ${discount > 0.004 ? row('Discount', `-${tk(discount)}`) : ''}
+    ${billDiscounts(invoice).map((d) => row(d.label, `-${tk(d.amount)}`)).join('')}
   </table>
   ${discount > 0.004 && invoice.discountNote ? `<div class="note">Note: ${esc(invoice.discountNote)}</div>` : ''}
   <div class="dbl"></div><table>${row('NET TOTAL', `৳${tk(total)}`, 'grand')}</table><div class="dbl"></div>
@@ -116,6 +117,8 @@ export const receiptHtml = (invoice, pharmacy, paper = '80') => {
     ${cash !== null ? row('Cash received', tk(cash)) : ''}
     ${change !== null && change > 0.004 ? row('Change returned', tk(change), 'chg') : ''}
     ${due > 0.004 ? row('DUE (বাকি)', tk(due), 'due') : ''}
+    ${num(invoice.pointsEarned) > 0 ? row('Points earned', `+${num(invoice.pointsEarned)}`) : ''}
+    ${num(invoice.pointsPending) > 0 ? row('Points after due is paid', String(num(invoice.pointsPending))) : ''}
   </table>
   <div class="c"><div class="stamp">${due > 0.004 ? (paid > 0.004 ? 'PARTLY PAID' : 'DUE') : 'PAID'}</div></div>
   <div class="dash"></div>

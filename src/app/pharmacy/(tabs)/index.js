@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSelector } from 'react-redux';
 import { PharmacyHeader, StatTile } from '../../../components/pharmacy-ui';
+import { AttendanceCard } from '../../../components/attendance-card';
 import { Card, ErrorState, LoadingState, SectionTitle, EmptyLine } from '../../../components/ui';
 import { useGetOnlineOrderSummaryQuery, useGetPharmacyOverviewQuery } from '../../../store/api/pharmacyApi';
 import { PERMISSION_LABELS, roleLabel, userPermissions } from '../../../lib/pharmacy';
@@ -89,6 +90,8 @@ export default function PharmacyHome() {
       </PharmacyHeader>
 
       <View style={styles.body}>
+        <AttendanceCard />
+
         {actions.length > 0 && (
           <View style={styles.actions}>
             {actions.map((a) => (
