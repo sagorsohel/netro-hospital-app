@@ -65,6 +65,7 @@ export const receiptHtml = (invoice, pharmacy, paper = '80') => {
   body { width: ${paper}mm; padding: ${narrow ? '2mm 2.5mm 4mm' : '3mm 4mm 5mm'}; color: #000; background: #fff;
     font-family: Arial, 'Noto Sans Bengali', sans-serif; font-size: ${narrow ? '10.5px' : '12px'}; line-height: 1.32; }
   .c { text-align: center; }
+  .logo { width: ${narrow ? '38px' : '48px'}; height: ${narrow ? '38px' : '48px'}; object-fit: contain; filter: grayscale(1) contrast(1.3); display: block; margin: 0 auto 3px; }
   .shop { font-size: ${narrow ? '12.5px' : '15px'}; font-weight: 800; text-transform: uppercase; line-height: 1.15; }
   .sub { font-size: ${narrow ? '9.5px' : '10.5px'}; }
   .tag { display: inline-block; margin: 5px 0 4px; padding: 2px 10px; background: #000; color: #fff; font-weight: 800; letter-spacing: .18em; font-size: ${narrow ? '10px' : '11px'}; }
@@ -90,6 +91,7 @@ export const receiptHtml = (invoice, pharmacy, paper = '80') => {
   .small { font-size: ${narrow ? '8.5px' : '9.5px'}; }
 </style></head><body>
   <div class="c">
+    ${pharmacy?.logoUrl ? `<img class="logo" src="${esc(pharmacy.logoUrl)}" alt="" />` : ''}
     <div class="shop">${esc(pharmacy?.name || 'Netro Adhunik Chokkhu Hospital Pharmacy')}</div>
     ${pharmacy?.address ? `<div class="sub">${esc(pharmacy.address)}</div>` : ''}
     ${pharmacy?.phone ? `<div class="sub">Phone: ${esc(pharmacy.phone)}</div>` : ''}

@@ -1,17 +1,24 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CurvedHeader } from './curves';
 import { COLORS, RADIUS, SHADOW } from '../constants/theme';
 
 /** Green curved header used on every pharmacy screen */
-export function PharmacyHeader({ title, subtitle, height = 190, children, right }) {
+export function PharmacyHeader({ title, subtitle, height = 190, children, right, logoUrl }) {
   const insets = useSafeAreaInsets();
   return (
     <CurvedHeader height={height + insets.top} variant="arc">
       <View style={[styles.head, { paddingTop: insets.top + 14 }]}>
         <View style={styles.headRow}>
+          {logoUrl ? (
+            <Image
+              source={{ uri: logoUrl }}
+              style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: COLORS.white, borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)' }}
+              resizeMode="cover"
+            />
+          ) : null}
           <View style={{ flex: 1 }}>
             {subtitle ? <Text style={styles.headSub} numberOfLines={1}>{subtitle}</Text> : null}
             <Text style={styles.headTitle} numberOfLines={1}>{title}</Text>

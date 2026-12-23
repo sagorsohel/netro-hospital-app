@@ -57,6 +57,7 @@ export default function PharmacyHome() {
         height={canDash ? 250 : 200}
         subtitle={`${greeting()}, ${user?.name?.split(' ')[0] || ''}`}
         title={pharmacy?.name || 'Pharmacy'}
+        logoUrl={pharmacy?.logoUrl}
         right={
           <View style={styles.idBadge}>
             <Text style={styles.idText}>#{pharmacy?.id}</Text>
