@@ -8,9 +8,14 @@ import { billDiscounts } from './pharmacy';
  * Cash memo for a POS / thermal printer (80mm or 58mm roll) — same layout as the
  * pharmacy website's receipt. Printed through the phone's print service
  * (Bluetooth / Wi-Fi printer apps) or shared as a PDF.
+ *
+ * Made for the Rongta RP335: prints 72mm on an 80mm roll (48mm on 58mm). The page size is
+ * left to the print service; the receipt is a centred column inside the printable width.
  */
 
 const PAPER_KEY = 'netro_pharmacy_receipt_paper';
+// receipt width in mm: the printable width with 1mm kept free on each side
+const PRINT_WIDTH = { 80: 70, 58: 46 };
 const AUTO_KEY = 'netro_pharmacy_auto_print';
 
 export const getReceiptPaper = async () => ((await storage.get(PAPER_KEY)) === '58' ? '58' : '80');
@@ -52,7 +57,7 @@ export const receiptHtml = (invoice, pharmacy, paper = '80') => {
       const disc = Math.max(0, gross - lineTotal);
       return `
         <tr class="iname"><td colspan="4">${idx + 1}. ${esc(item.name)}${item.generic && !narrow ? ` <span class="gen">(${esc(item.generic)})</span>` : ''}</td></tr>
-        <tr class="iline"><td class="muted">${item.unitType === 'strip' ? 'strip' : 'pc'}</td><td class="r">${qty}</td><td class="r">${tk(rate)}</td><td class="r b">${tk(lineTotal)}</td></tr>
+        <tr class="iline"><td>${item.unitType === 'strip' ? 'strip' : 'pc'}</td><td class="r">${qty}</td><td class="r">${tk(rate)}</td><td class="r b">${tk(lineTotal)}</td></tr>
         ${disc > 0.004 ? `<tr class="idisc"><td colspan="3">less discount</td><td class="r">-${tk(disc)}</td></tr>` : ''}`;
     })
     .join('');
@@ -60,39 +65,43 @@ export const receiptHtml = (invoice, pharmacy, paper = '80') => {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <style>
-  @page { size: ${paper}mm auto; margin: 0; }
+  @page { margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { width: ${paper}mm; padding: ${narrow ? '2mm 2.5mm 4mm' : '3mm 4mm 5mm'}; color: #000; background: #fff;
+  body { width: 100%; max-width: ${PRINT_WIDTH[paper]}mm; margin: 0 auto; padding: 2mm 0 4mm; color: #000; background: #fff;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
     font-family: Arial, 'Noto Sans Bengali', sans-serif; font-size: ${narrow ? '10.5px' : '12px'}; line-height: 1.32; }
   .c { text-align: center; }
   .logo { width: ${narrow ? '38px' : '48px'}; height: ${narrow ? '38px' : '48px'}; object-fit: contain; filter: grayscale(1) contrast(1.3); display: block; margin: 0 auto 3px; }
-  .shop { font-size: ${narrow ? '12.5px' : '15px'}; font-weight: 800; text-transform: uppercase; line-height: 1.15; }
-  .sub { font-size: ${narrow ? '9.5px' : '10.5px'}; }
+  .shop { font-size: ${narrow ? '12.5px' : '15px'}; font-weight: 800; text-transform: uppercase; line-height: 1.25; }
+  .sub { font-size: ${narrow ? '10px' : '11px'}; }
   .tag { display: inline-block; margin: 5px 0 4px; padding: 2px 10px; background: #000; color: #fff; font-weight: 800; letter-spacing: .18em; font-size: ${narrow ? '10px' : '11px'}; }
   .dash { border-top: 1px dashed #000; margin: 5px 0; }
   .dbl { border-top: 3px double #000; margin: 5px 0; }
   table { width: 100%; border-collapse: collapse; }
   td { padding: 1px 0; vertical-align: top; }
+  .shop, .sub, .note, .iname td, .info td:last-child { overflow-wrap: anywhere; }
+  tr, .c { break-inside: avoid; }
+  .iname { break-after: avoid; }
+  .idisc { break-before: avoid; }
   .r { text-align: right; white-space: nowrap; font-family: 'Courier New', monospace; }
   .b { font-weight: 700; }
-  .muted { opacity: .75; }
   .info td { font-size: ${narrow ? '10px' : '11px'}; }
   .info td:first-child { white-space: nowrap; padding-right: 6px; width: 1%; }
   .info td:last-child { text-align: right; font-weight: 700; font-family: inherit; white-space: normal; }
   .head td { font-weight: 800; font-size: ${narrow ? '9.5px' : '10.5px'}; text-transform: uppercase; border-bottom: 1px solid #000; padding-bottom: 2px; }
   .iname td { font-weight: 700; padding-top: 4px; font-size: ${narrow ? '10.5px' : '11.5px'}; }
-  .gen { font-weight: 400; font-size: ${narrow ? '9px' : '10px'}; }
+  .gen { font-weight: 400; font-size: 10.5px; }
   .idisc td { font-style: italic; font-size: ${narrow ? '9.5px' : '10.5px'}; }
   .note { font-style: italic; font-size: ${narrow ? '9.5px' : '10.5px'}; padding: 1px 0 3px; }
   .grand td { font-size: ${narrow ? '14px' : '17px'}; font-weight: 900; padding: 3px 0; }
   .due td, .chg td { font-weight: 900; font-size: ${narrow ? '12px' : '13.5px'}; }
   .stamp { display: inline-block; border: 2px solid #000; padding: 1px 10px; margin-top: 4px; font-weight: 900; letter-spacing: .15em; }
   .thanks { font-weight: 800; font-size: ${narrow ? '11.5px' : '13px'}; margin-top: 4px; }
-  .small { font-size: ${narrow ? '8.5px' : '9.5px'}; }
+  .small { font-size: ${narrow ? '9.5px' : '10.5px'}; }
 </style></head><body>
   <div class="c">
     ${pharmacy?.logoUrl ? `<img class="logo" src="${esc(pharmacy.logoUrl)}" alt="" />` : ''}
-    <div class="shop">${esc(pharmacy?.name || 'Netro Adhunik Chokkhu Hospital Pharmacy')}</div>
+    <div class="shop">${esc(pharmacy?.name || 'Pharmacy')}</div>
     ${pharmacy?.address ? `<div class="sub">${esc(pharmacy.address)}</div>` : ''}
     ${pharmacy?.phone ? `<div class="sub">Phone: ${esc(pharmacy.phone)}</div>` : ''}
     <div class="tag">CASH MEMO</div>
