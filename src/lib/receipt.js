@@ -2,7 +2,6 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
 import { storage } from './storage';
-import { billDiscounts } from './pharmacy';
 
 /**
  * Cash memo for a POS / thermal printer (80mm or 58mm roll) — same layout as the
@@ -34,9 +33,32 @@ const tk = (v) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumF
 export const receiptHtml = (invoice, pharmacy, paper = '80') => {
   const narrow = paper === '58';
   const items = Array.isArray(invoice?.items) ? invoice.items : [];
-  const subtotal = num(invoice.subtotal);
-  const discount = num(invoice.discountAmount);
+  const grossFromItems = items.reduce((a, i) => a + (num(i.quantity) || 1) * num(i.unitPrice), 0);
+  const lineDiscTotal = items.reduce((a, i) => {
+    const qty = num(i.quantity) || 1;
+    const rate = num(i.unitPrice);
+    const gross = qty * rate;
+    const lineTotal = has(i.totalPrice) ? num(i.totalPrice) : gross;
+    return a + Math.max(0, gross - lineTotal);
+  }, 0);
+  const subtotal = Math.max(num(invoice.subtotal), grossFromItems);
   const total = num(invoice.grandTotal);
+  const rawDiscount = num(invoice.discountAmount);
+  const totalDiscount = rawDiscount > 0.004 ? rawDiscount : Math.max(0, subtotal - total);
+  const memberDisc = num(invoice.memberDiscount);
+  const pointsDisc = num(invoice.pointsDiscount);
+  const extraBillDisc = Math.max(0, Number((totalDiscount - memberDisc - pointsDisc - lineDiscTotal).toFixed(2)));
+  const pctLabel = (disc, base) => {
+    if (disc <= 0.004 || base <= 0.004) return '';
+    const pct = Math.round((disc / base) * 1000) / 10;
+    return pct > 0 && pct <= 100 ? ` (${Number.isInteger(pct) ? pct : pct.toFixed(1)}%)` : '';
+  };
+  const discRows = [
+    ...(lineDiscTotal > 0.004 ? [{ label: `Item discount${pctLabel(lineDiscTotal, subtotal)}`, amount: lineDiscTotal }] : []),
+    ...(memberDisc > 0.004 ? [{ label: `Member discount${pctLabel(memberDisc, subtotal)}`, amount: memberDisc }] : []),
+    ...(extraBillDisc > 0.004 ? [{ label: `Discount${pctLabel(extraBillDisc, Math.max(0, subtotal - lineDiscTotal))}`, amount: extraBillDisc }] : []),
+    ...(pointsDisc > 0.004 ? [{ label: `Points used (${invoice.pointsUsed || 0})`, amount: pointsDisc }] : []),
+  ];
   const paid = has(invoice.paidAmount) ? num(invoice.paidAmount) : total;
   const due = has(invoice.dueAmount) ? num(invoice.dueAmount) : Math.max(0, total - paid);
   const cash = has(invoice.cashReceived) ? num(invoice.cashReceived) : null;
@@ -119,9 +141,9 @@ export const receiptHtml = (invoice, pharmacy, paper = '80') => {
   <div class="dash"></div>
   <table>
     ${row(`Subtotal <span class="small">(${items.length} item${items.length === 1 ? '' : 's'}, ${qtyTotal} qty)</span>`, tk(subtotal))}
-    ${billDiscounts(invoice).map((d) => row(d.label, `-${tk(d.amount)}`)).join('')}
+    ${discRows.map((d) => row(d.label, `-${tk(d.amount)}`)).join('')}
+    ${discRows.length > 1 && totalDiscount > 0.004 ? row(`Total discount${pctLabel(totalDiscount, subtotal)}`, `-${tk(totalDiscount)}`, 'b') : ''}
   </table>
-  ${discount > 0.004 && invoice.discountNote ? `<div class="note">Note: ${esc(invoice.discountNote)}</div>` : ''}
   <div class="dbl"></div><table>${row('NET TOTAL', `৳${tk(total)}`, 'grand')}</table><div class="dbl"></div>
   <table>
     ${row(`Paid${invoice.paymentMethod ? ` <span class="small">(${esc(invoice.paymentMethod)})</span>` : ''}`, tk(paid))}
